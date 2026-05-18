@@ -1,0 +1,15 @@
+node_modules/
+dist/
+coverage/
+.env
+.env.*
+*.log
+.DS_Store
+frontend/node_modules/
+backend/node_modules/
+workspace/*
+!workspace/.gitkeep
+exports/*
+!exports/.gitkeep
+logs/*
+!logs/.gitkeep
