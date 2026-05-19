@@ -313,7 +313,7 @@ export class RuntimeWorkspaceMetadataService {
     });
 
     const remoteUrlWithToken = this.injectGitlabTokenToHttpUrl(ensuredProject.httpCloneUrl, gitInstance.token);
-    const remoteName = "origin";
+    const remoteName = "runtime-origin";
     const branch = (input.branch || workspace.currentBranch || "main").trim() || "main";
 
     await this.removeNestedGitDirs(workspace.rootDir);
