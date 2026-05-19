@@ -1,77 +1,61 @@
 <template>
-    <div class="layout">
-        <aside class="sidebar">
-            <h2>DevOps Studio</h2>
-            <nav>
-                <RouterLink to="/dashboard">Dashboard</RouterLink>
-                <RouterLink to="/config/menu">配置中心</RouterLink>
-                <RouterLink to="/gitlab/projects">GitLab</RouterLink>
-                <RouterLink to="/workspace/create">Workspace</RouterLink>
-            </nav>
-            <button class="logout-btn" type="button" @click="handleLogout">退出登录</button>
-        </aside>
-        <main class="content">
-            <RouterView />
-        </main>
-    </div>
+    <el-container class="basic-layout">
+        <el-aside :width="isCollapse ? '72px' : '240px'" class="layout-aside">
+            <SidebarMenu :collapse="isCollapse" @toggle-collapse="toggleCollapse" />
+        </el-aside>
+        <el-container>
+            <el-header class="layout-header">
+                <HeaderBar :collapse="isCollapse" @toggle-collapse="toggleCollapse" />
+            </el-header>
+            <el-main class="layout-main">
+                <RouterView />
+            </el-main>
+        </el-container>
+    </el-container>
 </template>
 
 <script setup lang="ts">
-import { useRouter } from "vue-router";
-import { useUserStore } from "../store/user";
+import { ref } from "vue";
+import SidebarMenu from "./SidebarMenu.vue";
+import HeaderBar from "./HeaderBar.vue";
 
-const router = useRouter();
-const userStore = useUserStore();
+const isCollapse = ref(false);
 
-async function handleLogout() {
-    userStore.clearAuth();
-    await router.replace("/login");
+function toggleCollapse() {
+    isCollapse.value = !isCollapse.value;
 }
 </script>
 
-<style scoped>
-.layout {
-    display: grid;
-    grid-template-columns: 240px 1fr;
-    min-height: 100vh;
+<style scoped lang="scss">
+.basic-layout {
+    height: 100vh;
+    background: var(--studio-bg);
+    overflow: hidden;
 }
 
-.sidebar {
-    position: relative;
+.layout-aside {
+    transition: width 0.2s ease;
+    border-right: 1px solid #1f2937;
+    background: linear-gradient(180deg, #0b1220, #0f172a);
+    --studio-text: #ffffff;
+    --studio-text-subtle: #ffffff;
+    --studio-border: #1f2937;
+}
+
+.layout-header {
+    height: 56px;
+    border-bottom: 1px solid var(--studio-border);
+    background: var(--studio-panel);
+    padding: 0;
+    position: sticky;
+    top: 0;
+    z-index: 10;
+}
+
+.layout-main {
+    background: var(--studio-bg);
     padding: 16px;
-    background: linear-gradient(180deg, #0f172a, #1e3a8a);
-    color: #fff;
-    display: grid;
-    grid-template-rows: auto auto 1fr auto;
-    gap: 16px;
-}
-
-nav {
-    display: grid;
-    gap: 12px;
-}
-
-a {
-    color: #dbeafe;
-    text-decoration: none;
-}
-
-.content {
-    padding: 24px;
-}
-
-.logout-btn {
-    position: absolute;
-    bottom: 0;
-    left: 0;
-    right: 0;
-    border: 1px solid #FF5F5F;
-    border-radius: 4px;
-    background: transparent;
-    color: #dbeafe;
-    padding: 8px 10px;
-    cursor: pointer;
-    margin: 5px 16px 12px;
-    color: #FF5F5F;
+    height: calc(100vh - 56px);
+    overflow-y: auto;
 }
 </style>

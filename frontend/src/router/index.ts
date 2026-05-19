@@ -1,53 +1,61 @@
-import { createRouter, createWebHistory } from "vue-router";
-import BasicLayout from "../layouts/BasicLayout.vue";
-import LoginPage from "../pages/LoginPage.vue";
-import GitlabAuthCallbackPage from "../pages/GitlabAuthCallbackPage.vue";
-import DashboardPage from "../pages/DashboardPage.vue";
-import ConfigMenuPage from "../pages/ConfigMenuPage.vue";
-import GitlabProjectsPage from "../pages/GitlabProjectsPage.vue";
-import WorkspaceCreatePage from "../pages/WorkspaceCreatePage.vue";
+import { createRouter, createWebHistory, type RouteRecordRaw } from "vue-router";
+import BasicLayout from "@/layouts/BasicLayout.vue";
+import { dashboardRoutes } from "./modules/dashboard";
+import { workspaceRoutes } from "./modules/workspace";
+import { gitlabRoutes } from "./modules/gitlab";
+import { configRoutes } from "./modules/config";
+import { systemRoutes } from "./modules/system";
+
+const routes: RouteRecordRaw[] = [
+  {
+    path: "/login",
+    name: "Login",
+    component: () => import("@/pages/LoginPage.vue"),
+    meta: { public: true, title: "登录" },
+  },
+  {
+    path: "/gitlab/auth/callback",
+    alias: ["/auth/gitlab/callback"],
+    name: "GitlabAuthCallback",
+    component: () => import("@/pages/GitlabAuthCallbackPage.vue"),
+    meta: { public: true, title: "GitLab 登录回调" },
+  },
+  {
+    path: "/",
+    component: BasicLayout,
+    redirect: "/dashboard",
+    children: [
+      ...dashboardRoutes,
+      ...workspaceRoutes,
+      ...gitlabRoutes,
+      ...configRoutes,
+      ...systemRoutes,
+    ],
+  },
+  {
+    path: "/:pathMatch(.*)*",
+    redirect: "/login",
+  },
+];
 
 const router = createRouter({
   history: createWebHistory(),
-  routes: [
-    {
-      path: "/login",
-      component: LoginPage,
-    },
-    {
-      path: "/auth/gitlab/callback",
-      component: GitlabAuthCallbackPage,
-    },
-    {
-      path: "/",
-      component: BasicLayout,
-      redirect: "/dashboard",
-      children: [
-        { path: "dashboard", component: DashboardPage },
-        { path: "config/menu", component: ConfigMenuPage },
-        { path: "gitlab/projects", component: GitlabProjectsPage },
-        { path: "workspace/create", component: WorkspaceCreatePage },
-      ],
-    },
-  ],
+  routes,
 });
 
 router.beforeEach((to) => {
-  const token = localStorage.getItem("token");
+  const hasToken = Boolean(localStorage.getItem("token"));
+  const isPublicRoute = Boolean(to.meta?.public);
 
-  if (to.path === "/auth/gitlab/callback") {
-    return true;
+  if (!hasToken && !isPublicRoute) {
+    return {
+      path: "/login",
+      query: { redirect: to.fullPath },
+    };
   }
 
-  if (to.path === "/login") {
-    if (token) {
-      return "/dashboard";
-    }
-    return true;
-  }
-
-  if (!token) {
-    return "/login";
+  if (hasToken && to.path === "/login") {
+    return "/dashboard";
   }
 
   return true;

@@ -3,7 +3,9 @@ import { ok } from "../../../shared/response";
 import { BranchesQueryDto } from "../dto/branches-query.dto";
 import { CreateInstanceDto } from "../dto/create-instance.dto";
 import { DeleteInstanceDto } from "../dto/delete-instance.dto";
+import { NamespacesQueryDto } from "../dto/namespaces-query.dto";
 import { ProjectsQueryDto } from "../dto/projects-query.dto";
+import { TagsQueryDto } from "../dto/tags-query.dto";
 import { TestConnectionQueryDto } from "../dto/test-connection-query.dto";
 import { UpdateInstanceDto } from "../dto/update-instance.dto";
 import { GitInstanceService } from "../services/git-instance.service";
@@ -17,35 +19,35 @@ export class GitlabController {
   ) {}
 
   @Get("instances")
-  instances() {
-    return ok(this.instanceService.list());
+  async instances() {
+    return ok(await this.instanceService.list());
   }
 
   @Post("instances")
-  createInstance(@Body() body: CreateInstanceDto) {
-    return ok(this.instanceService.create(body));
+  async createInstance(@Body() body: CreateInstanceDto) {
+    return ok(await this.instanceService.create(body));
   }
 
   @Put("instances")
-  updateInstance(@Body() body: UpdateInstanceDto) {
-    return ok(this.instanceService.update(body));
+  async updateInstance(@Body() body: UpdateInstanceDto) {
+    return ok(await this.instanceService.update(body));
   }
 
   @Delete("instances")
-  deleteInstance(@Body() body: DeleteInstanceDto) {
-    return ok(this.instanceService.delete(body.id));
+  async deleteInstance(@Body() body: DeleteInstanceDto) {
+    return ok(await this.instanceService.delete(body.id));
   }
 
   @Get("instances/test")
   async testConnection(@Query() query: TestConnectionQueryDto) {
-    const instance = this.instanceService.getById(query.instanceId);
+    const instance = await this.instanceService.getById(query.instanceId);
     const provider = this.providerFactory.create(instance);
     return ok(await provider.testConnection());
   }
 
   @Get("projects")
   async projects(@Query() query: ProjectsQueryDto) {
-    const instance = this.instanceService.getById(query.instanceId);
+    const instance = await this.instanceService.getById(query.instanceId);
     const provider = this.providerFactory.create(instance);
     return ok(
       await provider.getProjects({
@@ -58,11 +60,38 @@ export class GitlabController {
 
   @Get("branches")
   async branches(@Query() query: BranchesQueryDto) {
-    const instance = this.instanceService.getById(query.instanceId);
+    const instance = await this.instanceService.getById(query.instanceId);
     const provider = this.providerFactory.create(instance);
     return ok(
       await provider.getBranches({
         projectId: query.projectId,
+        keyword: query.keyword,
+        page: query.page,
+        pageSize: query.pageSize,
+      }),
+    );
+  }
+
+  @Get("tags")
+  async tags(@Query() query: TagsQueryDto) {
+    const instance = await this.instanceService.getById(query.instanceId);
+    const provider = this.providerFactory.create(instance);
+    return ok(
+      await provider.getTags({
+        projectId: query.projectId,
+        keyword: query.keyword,
+        page: query.page,
+        pageSize: query.pageSize,
+      }),
+    );
+  }
+
+  @Get("namespaces")
+  async namespaces(@Query() query: NamespacesQueryDto) {
+    const instance = await this.instanceService.getById(query.instanceId);
+    const provider = this.providerFactory.create(instance);
+    return ok(
+      await provider.getNamespaces({
         keyword: query.keyword,
         page: query.page,
         pageSize: query.pageSize,

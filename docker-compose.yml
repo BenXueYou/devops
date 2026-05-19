@@ -1,17 +1,18 @@
 version: '3.9'
+
 services:
   postgres:
     image: postgres:16
     container_name: devops-studio-postgres
-    restart: unless-stopped
+    restart: always
     environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
       POSTGRES_DB: devops_studio
-      POSTGRES_USER: devops
-      POSTGRES_PASSWORD: devops123
     ports:
       - "5432:5432"
     volumes:
-      - pgdata:/var/lib/postgresql/data
+      - postgres_data:/var/lib/postgresql/data
 
 volumes:
-  pgdata:
+  postgres_data:

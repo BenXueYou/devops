@@ -31,10 +31,11 @@
 
 <script setup lang="ts">
 import { reactive, ref } from "vue";
-import { useRouter } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
 import { login } from "../api/auth";
 import { useUserStore } from "../store/user";
 
+const route = useRoute();
 const router = useRouter();
 const userStore = useUserStore();
 
@@ -54,7 +55,8 @@ async function handleSubmit() {
     const response = await login({ username: form.username, password: form.password });
     const authData = response.data.data;
     userStore.setAuth(authData.token, authData.userInfo);
-    await router.replace("/dashboard");
+    const redirect = typeof route.query.redirect === "string" ? route.query.redirect : "/dashboard";
+    await router.replace(redirect);
   } catch (error) {
     errorMessage.value = "登录失败，请检查用户名或密码";
   } finally {
@@ -79,12 +81,14 @@ function handleGitlabLogin() {
 
 .login-card {
   width: 100%;
-  max-width: 420px;
+  max-width: 480px;
+  padding: 32px 48px 64px;
 }
 
 .login-form {
   display: grid;
   gap: 12px;
+  margin-bottom: 24px;
 }
 
 label {

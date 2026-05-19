@@ -4,9 +4,14 @@ import { GitlabClient } from "../clients/gitlab.client";
 import {
   GitBranchesResult,
   GitBranch,
+  GitNamespacesResult,
+  GitNamespace,
+  GitProjectDetail,
   GitProject,
   GitProjectsResult,
   GitProvider,
+  GitTagsResult,
+  GitTag,
 } from "../interfaces/git-provider.interface";
 
 @Injectable()
@@ -93,6 +98,154 @@ class GitlabProviderRuntime implements GitProvider {
 
     this.cache.set(key, result, 20000);
     return result;
+  }
+
+  async getTags(input: {
+    projectId: number;
+    keyword?: string;
+    page: number;
+    pageSize: number;
+  }): Promise<GitTagsResult> {
+    const key = `gitlab:${this.config.instanceId}:tags:${input.projectId}:${input.keyword || ""}:${input.page}:${input.pageSize}`;
+    const cached = this.cache.get<GitTagsResult>(key);
+    if (cached) {
+      return cached;
+    }
+
+    const response = await this.gitlabClient.getTags(
+      { baseUrl: this.config.baseUrl, token: this.config.token },
+      input,
+    );
+
+    const items: GitTag[] = response.items.map((item: any) => ({
+      name: item.name,
+    }));
+
+    const result = {
+      items,
+      page: input.page,
+      pageSize: input.pageSize,
+      total: response.total,
+    };
+
+    this.cache.set(key, result, 20000);
+    return result;
+  }
+
+  async getNamespaces(input: { keyword?: string; page: number; pageSize: number }): Promise<GitNamespacesResult> {
+    const key = `gitlab:${this.config.instanceId}:namespaces:${input.keyword || ""}:${input.page}:${input.pageSize}`;
+    const cached = this.cache.get<GitNamespacesResult>(key);
+    if (cached) {
+      return cached;
+    }
+
+    const response = await this.gitlabClient.getNamespaces(
+      { baseUrl: this.config.baseUrl, token: this.config.token },
+      input,
+    );
+
+    const items: GitNamespace[] = response.items.map((item: any) => ({
+      id: item.id,
+      name: item.name,
+      fullPath: item.full_path || item.path || item.name,
+    }));
+
+    const result: GitNamespacesResult = {
+      items,
+      page: input.page,
+      pageSize: input.pageSize,
+      total: response.total,
+    };
+
+    this.cache.set(key, result, 20000);
+    return result;
+  }
+
+  async getProjectById(projectId: number): Promise<GitProjectDetail> {
+    const key = `gitlab:${this.config.instanceId}:project:${projectId}`;
+    const cached = this.cache.get<GitProjectDetail>(key);
+    if (cached) {
+      return cached;
+    }
+
+    const project = (await this.gitlabClient.getProjectById(
+      { baseUrl: this.config.baseUrl, token: this.config.token },
+      projectId,
+    )) as any;
+
+    const result: GitProjectDetail = {
+      id: project.id,
+      name: project.name,
+      defaultBranch: project.default_branch || "",
+      httpCloneUrl: project.http_url_to_repo,
+      webUrl: project.web_url,
+    };
+
+    this.cache.set(key, result, 20000);
+    return result;
+  }
+
+  async ensureProject(input: {
+    name: string;
+    path?: string;
+    visibility?: "private" | "internal" | "public";
+    namespaceId?: number;
+  }): Promise<GitProjectDetail> {
+    const path = input.path?.trim();
+    const name = input.name.trim();
+    const namespacePart = input.namespaceId ? `:${input.namespaceId}` : ":self";
+    const cacheKey = `gitlab:${this.config.instanceId}:ensure-project:${path || name}${namespacePart}`;
+    const cached = this.cache.get<GitProjectDetail>(cacheKey);
+    if (cached) {
+      return cached;
+    }
+
+    try {
+      const created = await this.gitlabClient.createProject(
+        { baseUrl: this.config.baseUrl, token: this.config.token },
+        {
+          name,
+          path,
+          visibility: input.visibility,
+          namespaceId: input.namespaceId,
+        },
+      );
+
+      const createdResult: GitProjectDetail = {
+        id: created.id,
+        name: created.name,
+        defaultBranch: created.default_branch || "main",
+        httpCloneUrl: created.http_url_to_repo,
+        webUrl: created.web_url,
+      };
+      this.cache.set(cacheKey, createdResult, 20000);
+      return createdResult;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "GitLab ensureProject failed";
+      if (!message.includes("has already been taken")) {
+        throw error;
+      }
+
+      const exists = await this.gitlabClient.findOwnedProjectByPath(
+        { baseUrl: this.config.baseUrl, token: this.config.token },
+        path || name,
+        input.namespaceId,
+      );
+
+      if (!exists) {
+        throw error;
+      }
+
+      const existResult: GitProjectDetail = {
+        id: exists.id,
+        name: exists.name,
+        defaultBranch: exists.default_branch || "main",
+        httpCloneUrl: exists.http_url_to_repo,
+        webUrl: exists.web_url,
+      };
+      this.cache.set(cacheKey, existResult, 20000);
+      return existResult;
+    }
   }
 
   testConnection(): Promise<{ ok: boolean; message: string }> {

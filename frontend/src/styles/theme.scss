@@ -1,0 +1,23 @@
+:root {
+  --studio-bg: #eceff3;
+  --studio-panel: #f8fafc;
+  --studio-border: #cfd7e3;
+  --studio-text: #1f2937;
+  --studio-text-subtle: #5b6575;
+  --studio-accent: #2a6bff;
+}
+
+html,
+body,
+#app {
+  min-height: 100%;
+}
+
+.el-card {
+  background: linear-gradient(180deg, #ffffff, #f7f9fc);
+}
+
+.el-table {
+  --el-table-header-bg-color: #f0f4f9;
+  --el-table-border-color: #d5deeb;
+}

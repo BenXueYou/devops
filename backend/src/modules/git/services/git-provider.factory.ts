@@ -1,6 +1,6 @@
 import { Injectable } from "@nestjs/common";
-import { GitInstance } from "./git-instance.service";
 import { GitProvider } from "../interfaces/git-provider.interface";
+import { GitInstance } from "../models/git-instance.model";
 import { GitlabProvider } from "../providers/gitlab.provider";
 
 @Injectable()

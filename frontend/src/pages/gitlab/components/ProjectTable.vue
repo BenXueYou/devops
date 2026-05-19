@@ -18,13 +18,42 @@
       </div>
     </template>
 
-    <el-table :data="result.items" border stripe row-key="id" v-loading="loading">
-      <el-table-column prop="name" label="项目名" min-width="140" />
-      <el-table-column prop="pathWithNamespace" label="命名空间" min-width="220" />
-      <el-table-column prop="defaultBranch" label="默认分支" width="120" />
+    <div class="stats-row">
+      <el-tag type="info">命名空间: {{ namespaceCount }}</el-tag>
+      <el-tag type="success">当前页项目: {{ currentPageProjectCount }}</el-tag>
+      <el-tag type="warning">项目总数: {{ result.total }}</el-tag>
+    </div>
+
+    <el-table
+      :data="groupedRows"
+      border
+      stripe
+      row-key="rowKey"
+      :tree-props="{ children: 'children' }"
+      :default-expand-all="true"
+      v-loading="loading"
+    >
+      <el-table-column label="项目名" min-width="220">
+        <template #default="{ row }">
+          <strong v-if="row.isGroup">{{ row.namespaceLabel }}（{{ row.namespaceProjectCount }}）</strong>
+          <span v-else>{{ row.name }}</span>
+        </template>
+      </el-table-column>
+      <el-table-column label="命名空间" min-width="260">
+        <template #default="{ row }">
+          <span v-if="row.isGroup">-</span>
+          <span v-else>{{ row.pathWithNamespace }}</span>
+        </template>
+      </el-table-column>
+      <el-table-column label="默认分支" width="120">
+        <template #default="{ row }">
+          <span v-if="row.isGroup">-</span>
+          <span v-else>{{ row.defaultBranch || "-" }}</span>
+        </template>
+      </el-table-column>
       <el-table-column label="操作" width="120" fixed="right">
         <template #default="{ row }">
-          <el-button size="small" @click="$emit('show-branches', row)">分支</el-button>
+          <el-button v-if="!row.isGroup" size="small" @click="$emit('show-branches', row)">分支</el-button>
         </template>
       </el-table-column>
     </el-table>
@@ -45,8 +74,20 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import type { GitlabProject, PagedResult } from "../types";
+
+type GroupedProjectRow = {
+  rowKey: string;
+  isGroup: boolean;
+  namespaceLabel: string;
+  name: string;
+  pathWithNamespace: string;
+  defaultBranch: string;
+  id: number;
+  namespaceProjectCount: number;
+  children?: GroupedProjectRow[];
+};
 
 const props = defineProps<{
   loading: boolean;
@@ -73,6 +114,53 @@ function emitSearch() {
   emit("search", keywordLocal.value);
 }
 
+const groupedRows = computed<GroupedProjectRow[]>(() => {
+  const map = new Map<string, GroupedProjectRow>();
+
+  for (const project of props.result.items) {
+    const namespace = getNamespace(project.pathWithNamespace);
+    const groupKey = `namespace:${namespace}`;
+
+    if (!map.has(groupKey)) {
+      map.set(groupKey, {
+        rowKey: groupKey,
+        isGroup: true,
+        namespaceLabel: namespace,
+        name: namespace,
+        pathWithNamespace: "",
+        defaultBranch: "",
+        id: -1,
+        namespaceProjectCount: 0,
+        children: [],
+      });
+    }
+
+    const group = map.get(groupKey) as GroupedProjectRow;
+    group.namespaceProjectCount += 1;
+    group.children?.push({
+      ...project,
+      rowKey: `project:${project.id}`,
+      isGroup: false,
+      namespaceLabel: namespace,
+      namespaceProjectCount: 0,
+      children: undefined,
+    });
+  }
+
+  return Array.from(map.values());
+});
+
+const namespaceCount = computed(() => groupedRows.value.length);
+const currentPageProjectCount = computed(() => props.result.items.length);
+
+function getNamespace(pathWithNamespace: string): string {
+  const parts = pathWithNamespace.split("/").filter(Boolean);
+  if (parts.length <= 1) {
+    return "(无命名空间)";
+  }
+  return parts.slice(0, -1).join("/");
+}
+
 function onPageChange(page: number) {
   emit("change-page", page);
 }
@@ -88,6 +176,12 @@ function onPageSizeChange(size: number) {
   justify-content: space-between;
   align-items: center;
   gap: 12px;
+}
+
+.stats-row {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 10px;
 }
 
 .pager-wrap {

@@ -13,3 +13,6 @@ exports/*
 !exports/.gitkeep
 logs/*
 !logs/.gitkeep
+.zip
+backend/exports/runtime/*
+backend/workspace/runtime/*

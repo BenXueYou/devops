@@ -5,6 +5,16 @@ interface ClientConfig {
   token: string;
 }
 
+interface GitlabProjectPayload {
+  id: number;
+  name: string;
+  path: string;
+  path_with_namespace: string;
+  default_branch?: string;
+  http_url_to_repo: string;
+  web_url: string;
+}
+
 @Injectable()
 export class GitlabClient {
   async getProjects(
@@ -61,6 +71,145 @@ export class GitlabClient {
     const total = totalHeader ? Number(totalHeader) : items.length;
 
     return { items, total };
+  }
+
+  async getTags(
+    config: ClientConfig,
+    input: { projectId: number; keyword?: string; page: number; pageSize: number },
+  ): Promise<{ items: unknown[]; total: number }> {
+    const query = new URLSearchParams();
+    query.set("page", String(input.page));
+    query.set("per_page", String(input.pageSize));
+    if (input.keyword) {
+      query.set("search", input.keyword);
+    }
+
+    const response = await fetch(
+      `${config.baseUrl}/api/v4/projects/${input.projectId}/repository/tags?${query.toString()}`,
+      {
+        headers: this.buildHeaders(config.token),
+      },
+    );
+
+    if (!response.ok) {
+      throw new Error(`GitLab getTags failed: ${response.status}`);
+    }
+
+    const items = (await response.json()) as unknown[];
+    const totalHeader = response.headers.get("x-total");
+    const total = totalHeader ? Number(totalHeader) : items.length;
+
+    return { items, total };
+  }
+
+  async getProjectById(config: ClientConfig, projectId: number): Promise<unknown> {
+    const response = await fetch(`${config.baseUrl}/api/v4/projects/${projectId}`, {
+      headers: this.buildHeaders(config.token),
+    });
+
+    if (!response.ok) {
+      throw new Error(`GitLab getProjectById failed: ${response.status}`);
+    }
+
+    return response.json();
+  }
+
+  async createProject(
+    config: ClientConfig,
+    input: { name: string; path?: string; visibility?: "private" | "internal" | "public"; namespaceId?: number },
+  ): Promise<GitlabProjectPayload> {
+    const body: Record<string, unknown> = {
+      name: input.name,
+      visibility: input.visibility || "private",
+      initialize_with_readme: false,
+    };
+
+    if (input.path?.trim()) {
+      body.path = input.path.trim();
+    }
+
+    if (typeof input.namespaceId === "number" && Number.isInteger(input.namespaceId) && input.namespaceId > 0) {
+      body.namespace_id = input.namespaceId;
+    }
+
+    const response = await fetch(`${config.baseUrl}/api/v4/projects`, {
+      method: "POST",
+      headers: this.buildHeaders(config.token),
+      body: JSON.stringify(body),
+    });
+
+    if (!response.ok) {
+      const detail = await response.text();
+      throw new Error(`GitLab createProject failed: ${response.status} ${detail}`);
+    }
+
+    return response.json() as Promise<GitlabProjectPayload>;
+  }
+
+  async getNamespaces(
+    config: ClientConfig,
+    input: { keyword?: string; page: number; pageSize: number },
+  ): Promise<{ items: unknown[]; total: number }> {
+    const query = new URLSearchParams();
+    query.set("page", String(input.page));
+    query.set("per_page", String(input.pageSize));
+    if (input.keyword) {
+      query.set("search", input.keyword);
+    }
+
+    const response = await fetch(`${config.baseUrl}/api/v4/namespaces?${query.toString()}`, {
+      headers: this.buildHeaders(config.token),
+    });
+
+    if (!response.ok) {
+      throw new Error(`GitLab getNamespaces failed: ${response.status}`);
+    }
+
+    const items = (await response.json()) as unknown[];
+    const totalHeader = response.headers.get("x-total");
+    const total = totalHeader ? Number(totalHeader) : items.length;
+
+    return { items, total };
+  }
+
+  async findOwnedProjectByPath(
+    config: ClientConfig,
+    path: string,
+    namespaceId?: number,
+  ): Promise<GitlabProjectPayload | null> {
+    const query = new URLSearchParams();
+    query.set("simple", "true");
+    query.set("owned", "true");
+    query.set("search", path);
+    query.set("per_page", "100");
+
+    const response = await fetch(`${config.baseUrl}/api/v4/projects?${query.toString()}`, {
+      headers: this.buildHeaders(config.token),
+    });
+
+    if (!response.ok) {
+      throw new Error(`GitLab findOwnedProjectByPath failed: ${response.status}`);
+    }
+
+    const list = (await response.json()) as GitlabProjectPayload[];
+    const normalized = path.trim().toLowerCase();
+    const matched = list.find(
+      (item: any) => {
+        const pathMatches =
+          item.path?.toLowerCase() === normalized || item.path_with_namespace?.toLowerCase().endsWith(`/${normalized}`);
+        if (!pathMatches) {
+          return false;
+        }
+
+        if (!namespaceId) {
+          return true;
+        }
+
+        return Number(item.namespace?.id) === namespaceId;
+      },
+    );
+
+    return matched || null;
   }
 
   async testConnection(config: ClientConfig): Promise<{ ok: boolean; message: string }> {
