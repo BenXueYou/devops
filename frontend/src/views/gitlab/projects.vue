@@ -3,11 +3,34 @@
     <template #header>
       <div class="card-header">
         <span>GitLab 项目浏览</span>
-        <el-input v-model="keyword" placeholder="搜索项目" style="width: 260px" clearable />
+        <div class="filters">
+          <el-select
+            v-model="activeInstanceId"
+            placeholder="选择实例"
+            style="width: 220px"
+            :disabled="!instances.length"
+            @change="handleInstanceChange"
+          >
+            <el-option v-for="item in instances" :key="item.id" :label="item.name" :value="item.id" />
+          </el-select>
+          <el-input
+            v-model="keyword"
+            placeholder="搜索项目"
+            style="width: 260px"
+            clearable
+            @clear="loadProjects"
+            @keyup.enter="loadProjects"
+          >
+            <template #append>
+              <el-button @click="loadProjects">搜索</el-button>
+            </template>
+          </el-input>
+        </div>
       </div>
     </template>
 
     <div class="stats-row">
+      <el-tag type="primary">实例: {{ activeInstanceName || "未选择" }}</el-tag>
       <el-tag type="info">命名空间: {{ namespaceCount }}</el-tag>
       <el-tag type="success">当前项目: {{ filteredProjects.length }}</el-tag>
       <el-tag type="warning">分组行: {{ groupedRows.length }}</el-tag>
@@ -50,20 +73,19 @@
           <span v-else>{{ row.updatedAt }}</span>
         </template>
       </el-table-column>
-      <el-table-column label="操作" width="140">
-        <template #default="{ row }">
-          <el-button v-if="!row.isGroup" text size="small">绑定模板</el-button>
-        </template>
-      </el-table-column>
     </el-table>
+
+    <el-empty v-if="!groupedRows.length && !loading" :description="emptyDescription" />
   </el-card>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
-import { useGitlabStore } from "@/stores/gitlab";
+import { ElMessage } from "element-plus";
 import { useAsyncState } from "@/hooks/useAsyncState";
 import type { GitlabProject } from "@/types/gitlab";
+import { getInstances, getProjects, GITLAB_ACTIVE_INSTANCE_STORAGE_KEY } from "@/api/gitlab";
+import { unwrapApiData } from "@/api/http";
 
 type GroupedProjectRow = GitlabProject & {
   rowKey: string;
@@ -73,20 +95,33 @@ type GroupedProjectRow = GitlabProject & {
   children?: GroupedProjectRow[];
 };
 
+interface GitlabInstanceOption {
+  id: number;
+  name: string;
+}
+
 const keyword = ref("");
-const gitlabStore = useGitlabStore();
+const instances = ref<GitlabInstanceOption[]>([]);
+const projects = ref<GitlabProject[]>([]);
+const activeInstanceId = ref<number | null>(readActiveInstanceId());
 const { loading, run } = useAsyncState();
 
 const filteredProjects = computed(() => {
-  if (!keyword.value.trim()) {
-    return gitlabStore.projects;
+  return projects.value;
+});
+
+const activeInstanceName = computed(() => instances.value.find((item) => item.id === activeInstanceId.value)?.name || "");
+
+const emptyDescription = computed(() => {
+  if (!instances.value.length) {
+    return "暂无可用的 GitLab 实例";
   }
-  const key = keyword.value.toLowerCase();
-  return gitlabStore.projects.filter(
-    (item) =>
-      item.name.toLowerCase().includes(key) ||
-      item.pathWithNamespace.toLowerCase().includes(key),
-  );
+
+  if (!activeInstanceId.value) {
+    return "请先选择 GitLab 实例";
+  }
+
+  return "暂无项目数据";
 });
 
 const groupedRows = computed<GroupedProjectRow[]>(() => {
@@ -129,6 +164,26 @@ const groupedRows = computed<GroupedProjectRow[]>(() => {
 
 const namespaceCount = computed(() => groupedRows.value.length);
 
+function readActiveInstanceId(): number | null {
+  const raw = localStorage.getItem(GITLAB_ACTIVE_INSTANCE_STORAGE_KEY);
+  if (!raw) {
+    return null;
+  }
+
+  const value = Number(raw);
+  return Number.isFinite(value) ? value : null;
+}
+
+function writeActiveInstanceId(id: number | null) {
+  activeInstanceId.value = id;
+  if (id === null) {
+    localStorage.removeItem(GITLAB_ACTIVE_INSTANCE_STORAGE_KEY);
+    return;
+  }
+
+  localStorage.setItem(GITLAB_ACTIVE_INSTANCE_STORAGE_KEY, String(id));
+}
+
 function getNamespace(pathWithNamespace: string): string {
   const parts = pathWithNamespace.split("/").filter(Boolean);
   if (parts.length <= 1) {
@@ -137,9 +192,66 @@ function getNamespace(pathWithNamespace: string): string {
   return parts.slice(0, -1).join("/");
 }
 
+async function loadInstances() {
+  const response = await getInstances();
+  const rows = unwrapApiData(response.data) as Array<{ id: number; name: string }>;
+  instances.value = rows.map((item) => ({
+    id: item.id,
+    name: item.name,
+  }));
+
+  const hasActive = instances.value.some((item) => item.id === activeInstanceId.value);
+  if (!hasActive) {
+    writeActiveInstanceId(instances.value[0]?.id ?? null);
+  }
+}
+
+async function loadProjects() {
+  if (!activeInstanceId.value) {
+    projects.value = [];
+    return;
+  }
+
+  try {
+    const response = await getProjects({
+      instanceId: activeInstanceId.value,
+      keyword: keyword.value.trim() || undefined,
+      page: 1,
+      pageSize: 200,
+    });
+    const result = unwrapApiData(response.data) as {
+      items: Array<{
+        id: number;
+        name: string;
+        pathWithNamespace?: string;
+        defaultBranch: string;
+        visibility: "private" | "internal" | "public";
+        updatedAt?: string;
+        lastActivityAt?: string;
+      }>;
+    };
+    projects.value = result.items.map((item) => ({
+      id: String(item.id),
+      name: item.name,
+      pathWithNamespace: item.pathWithNamespace || item.name,
+      defaultBranch: item.defaultBranch,
+      visibility: item.visibility,
+      updatedAt: item.updatedAt || item.lastActivityAt || "-",
+    }));
+  } catch {
+    ElMessage.error("加载项目失败");
+  }
+}
+
+async function handleInstanceChange(value: number) {
+  writeActiveInstanceId(value);
+  await loadProjects();
+}
+
 onMounted(async () => {
   await run(async () => {
-    await gitlabStore.fetchProjects();
+    await loadInstances();
+    await loadProjects();
   });
 });
 </script>
@@ -149,6 +261,11 @@ onMounted(async () => {
   display: flex;
   align-items: center;
   justify-content: space-between;
+}
+
+.filters {
+  display: flex;
+  gap: 12px;
 }
 
 .stats-row {

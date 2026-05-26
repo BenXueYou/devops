@@ -10,7 +10,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { useUserStore } from "../store/user";
+import { useUserStore } from "@/store/user";
 
 const route = useRoute();
 const router = useRouter();

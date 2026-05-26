@@ -1,6 +1,8 @@
 import http, { unwrapApiData } from "@/api/http";
 import type { GitlabHealth, GitlabProject } from "@/types/gitlab";
 
+export const GITLAB_ACTIVE_INSTANCE_STORAGE_KEY = "gitlab.activeInstanceId";
+
 interface GitlabInstanceApi {
   id: number;
   name: string;
@@ -14,6 +16,7 @@ interface GitlabProjectApi {
   name: string;
   pathWithNamespace?: string;
   defaultBranch: string;
+  webUrl?: string;
   visibility: "private" | "internal" | "public";
   updatedAt?: string;
   lastActivityAt?: string;
@@ -40,10 +43,67 @@ interface GitlabNamespaceApi {
   fullPath: string;
 }
 
+interface ApiEnvelope<T> {
+  code: number;
+  message: string;
+  data: T;
+}
+
+interface GitlabInstancePayload {
+  name: string;
+  url: string;
+  token: string;
+}
+
+interface GitlabProjectQuery {
+  instanceId: number;
+  keyword?: string;
+  page?: number;
+  pageSize?: number;
+}
+
+interface GitlabBranchQuery {
+  instanceId: number;
+  projectId: number;
+  keyword?: string;
+  page?: number;
+  pageSize?: number;
+}
+
+export function getInstances() {
+  return http.get<GitlabInstanceApi[] | ApiEnvelope<GitlabInstanceApi[]>>("/gitlab/instances");
+}
+
+export function createInstance(payload: GitlabInstancePayload) {
+  return http.post("/gitlab/instances", payload);
+}
+
+export function updateInstance(payload: GitlabInstancePayload & { id: number }) {
+  return http.put("/gitlab/instances", payload);
+}
+
+export function deleteInstance(payload: { id: number }) {
+  return http.delete("/gitlab/instances", { data: payload });
+}
+
+export function testInstanceConnection(params: { instanceId: number }) {
+  return http.get<ApiEnvelope<{ ok: boolean; message: string }>>("/gitlab/instances/test", { params });
+}
+
+export function getProjects(params: GitlabProjectQuery) {
+  return http.get<PagedResult<GitlabProjectApi> | ApiEnvelope<PagedResult<GitlabProjectApi>>>("/gitlab/projects", {
+    params,
+  });
+}
+
+export function getBranches(params: GitlabBranchQuery) {
+  return http.get<PagedResult<GitlabBranchApi> | ApiEnvelope<PagedResult<GitlabBranchApi>>>("/gitlab/branches", {
+    params,
+  });
+}
+
 export async function getGitlabInstances(): Promise<GitlabHealth[]> {
-  const { data } = await http.get<GitlabInstanceApi[] | { code: number; message: string; data: GitlabInstanceApi[] }>(
-    "/gitlab/instances",
-  );
+  const { data } = await getInstances();
   return unwrapApiData(data).map((item) => ({
     id: String(item.id),
     gitlabName: item.name,
@@ -60,14 +120,10 @@ export async function getGitlabProjects(): Promise<GitlabProject[]> {
     return [];
   }
 
-  const { data } = await http.get<
-    PagedResult<GitlabProjectApi> | { code: number; message: string; data: PagedResult<GitlabProjectApi> }
-  >("/gitlab/projects", {
-    params: {
-      instanceId: Number(first.id),
-      page: 1,
-      pageSize: 200,
-    },
+  const { data } = await getProjects({
+    instanceId: Number(first.id),
+    page: 1,
+    pageSize: 200,
   });
 
   const rows = unwrapApiData(data).items;
@@ -88,15 +144,11 @@ export async function getGitlabProjectBranches(projectId: number): Promise<strin
     return [];
   }
 
-  const { data } = await http.get<
-    PagedResult<GitlabBranchApi> | { code: number; message: string; data: PagedResult<GitlabBranchApi> }
-  >("/gitlab/branches", {
-    params: {
-      instanceId: Number(first.id),
-      projectId,
-      page: 1,
-      pageSize: 100,
-    },
+  const { data } = await getBranches({
+    instanceId: Number(first.id),
+    projectId,
+    page: 1,
+    pageSize: 100,
   });
 
   return unwrapApiData(data).items.map((item) => item.name);

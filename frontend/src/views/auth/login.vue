@@ -32,8 +32,8 @@
 <script setup lang="ts">
 import { reactive, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { login } from "../api/auth";
-import { useUserStore } from "../store/user";
+import { login } from "@/api/auth";
+import { useUserStore } from "@/store/user";
 
 const route = useRoute();
 const router = useRouter();
@@ -57,7 +57,7 @@ async function handleSubmit() {
     userStore.setAuth(authData.token, authData.userInfo);
     const redirect = typeof route.query.redirect === "string" ? route.query.redirect : "/dashboard";
     await router.replace(redirect);
-  } catch (error) {
+  } catch {
     errorMessage.value = "登录失败，请检查用户名或密码";
   } finally {
     loading.value = false;

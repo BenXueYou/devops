@@ -81,7 +81,7 @@ const menus: SidebarMenuItem[] = [
     icon: Folder,
     children: [
       { key: "workspace-templates", title: "项目模板", route: "/workspace/templates", icon: Files },
-      { key: "workspace-create", title: "创建仓库", route: "/workspace/runtime/create", icon: Plus },
+      { key: "workspace-create", title: "关联仓库", route: "/workspace/runtime/create", icon: Plus },
       { key: "workspace-list", title: "项目列表", route: "/workspace/runtime/workspaces", icon: Folder },
       { key: "workspace-tasks", title: "操作记录", route: "/workspace/runtime/tasks", icon: Monitor },
     ],

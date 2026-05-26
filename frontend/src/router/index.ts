@@ -10,14 +10,14 @@ const routes: RouteRecordRaw[] = [
   {
     path: "/login",
     name: "Login",
-    component: () => import("@/pages/LoginPage.vue"),
+    component: () => import("@/views/auth/login.vue"),
     meta: { public: true, title: "登录" },
   },
   {
     path: "/gitlab/auth/callback",
     alias: ["/auth/gitlab/callback"],
     name: "GitlabAuthCallback",
-    component: () => import("@/pages/GitlabAuthCallbackPage.vue"),
+    component: () => import("@/views/auth/callback.vue"),
     meta: { public: true, title: "GitLab 登录回调" },
   },
   {
