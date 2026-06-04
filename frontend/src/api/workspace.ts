@@ -6,6 +6,7 @@ export interface WorkspaceTemplateProjectInput {
   projectId: number;
   projectName: string;
   branch: string;
+  refType?: "branch" | "tag";
 }
 
 export interface SaveWorkspaceTemplatePayload {
@@ -29,6 +30,7 @@ interface WorkspaceBlueprintApi {
     projectId: number;
     projectName: string;
     branch: string;
+    refType?: "branch" | "tag";
     order: number;
   }>;
 }
@@ -57,6 +59,7 @@ function toTemplate(item: WorkspaceBlueprintApi): WorkspaceTemplate {
     projectId: project.projectId,
     projectName: project.projectName,
     branch: project.branch,
+    refType: project.refType || "branch",
     order: project.order,
   }));
 
@@ -90,18 +93,20 @@ export async function getWorkspaceTemplateDetail(id: string): Promise<WorkspaceT
 }
 
 export async function saveWorkspaceTemplate(payload: SaveWorkspaceTemplatePayload): Promise<void> {
+  debugger;
   if (payload.id) {
     const updateBody: Record<string, unknown> = {
       id: Number(payload.id),
       name: payload.name,
       description: payload.description,
     };
-
+    debugger;
     if (payload.projects) {
       updateBody.projects = payload.projects.map((item, index) => ({
         projectId: item.projectId,
         projectName: item.projectName,
         branch: item.branch,
+        refType: item.refType || "branch",
         order: index + 1,
       }));
     }
@@ -111,7 +116,7 @@ export async function saveWorkspaceTemplate(payload: SaveWorkspaceTemplatePayloa
     });
     return;
   }
-
+  debugger;
   if (!payload.gitInstanceId) {
     throw new Error("缺少 gitInstanceId，无法创建模板");
   }
@@ -128,6 +133,7 @@ export async function saveWorkspaceTemplate(payload: SaveWorkspaceTemplatePayloa
       projectId: item.projectId,
       projectName: item.projectName,
       branch: item.branch,
+      refType: item.refType || "branch",
       order: index + 1,
     })),
   });

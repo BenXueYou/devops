@@ -3,6 +3,7 @@ export interface WorkspaceTemplateProject {
   projectId: number;
   projectName: string;
   branch: string;
+  refType?: "branch" | "tag";
   order: number;
 }
 

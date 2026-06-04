@@ -319,7 +319,7 @@ export class RuntimeWorkspaceMetadataService {
     await this.removeNestedGitDirs(workspace.rootDir);
 
     const git = simpleGit(workspace.rootDir);
-    const isRepo = await git.checkIsRepo();
+    const isRepo = await this.hasOwnGitRepository(workspace.rootDir);
 
     if (!isRepo) {
       const entries = await readdir(workspace.rootDir);
@@ -365,9 +365,9 @@ export class RuntimeWorkspaceMetadataService {
     await this.logRepository.create({
       taskId: workspace.taskId,
       level: "INFO",
-      message: `git push ${remoteName} ${branch}`,
+      message: `git push ${remoteName} HEAD:${branch}`,
     });
-    await git.push(["-u", remoteName, branch]);
+    await git.push(["-u", remoteName, `HEAD:${branch}`]);
 
     await this.eventRepository.create({
       taskId: workspace.taskId,
@@ -429,6 +429,15 @@ export class RuntimeWorkspaceMetadataService {
   private async hasGitCommits(git: ReturnType<typeof simpleGit>): Promise<boolean> {
     try {
       await git.raw(["rev-parse", "--verify", "HEAD"]);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  private async hasOwnGitRepository(workspaceRoot: string): Promise<boolean> {
+    try {
+      await access(path.join(workspaceRoot, ".git"), fsConstants.F_OK);
       return true;
     } catch {
       return false;

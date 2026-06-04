@@ -40,6 +40,7 @@ export const useWorkspaceStore = defineStore("workspace-v2", {
       this.currentTemplate = await getWorkspaceTemplateDetail(id);
     },
     async submitTemplate(payload: SaveWorkspaceTemplatePayload) {
+      debugger;
       await saveWorkspaceTemplate(payload);
       await this.fetchTemplates();
     },

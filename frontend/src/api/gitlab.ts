@@ -137,15 +137,19 @@ export async function getGitlabProjects(): Promise<GitlabProject[]> {
   }));
 }
 
-export async function getGitlabProjectBranches(projectId: number): Promise<string[]> {
-  const instances = await getGitlabInstances();
-  const first = instances[0];
-  if (!first) {
-    return [];
+export async function getGitlabProjectBranches(projectId: number, instanceId?: number): Promise<string[]> {
+  let resolvedInstanceId = instanceId;
+  if (!resolvedInstanceId) {
+    const instances = await getGitlabInstances();
+    const first = instances[0];
+    if (!first) {
+      return [];
+    }
+    resolvedInstanceId = Number(first.id);
   }
 
   const { data } = await getBranches({
-    instanceId: Number(first.id),
+    instanceId: resolvedInstanceId,
     projectId,
     page: 1,
     pageSize: 100,
@@ -154,18 +158,22 @@ export async function getGitlabProjectBranches(projectId: number): Promise<strin
   return unwrapApiData(data).items.map((item) => item.name);
 }
 
-export async function getGitlabProjectTags(projectId: number): Promise<string[]> {
-  const instances = await getGitlabInstances();
-  const first = instances[0];
-  if (!first) {
-    return [];
+export async function getGitlabProjectTags(projectId: number, instanceId?: number): Promise<string[]> {
+  let resolvedInstanceId = instanceId;
+  if (!resolvedInstanceId) {
+    const instances = await getGitlabInstances();
+    const first = instances[0];
+    if (!first) {
+      return [];
+    }
+    resolvedInstanceId = Number(first.id);
   }
 
   const { data } = await http.get<
     PagedResult<GitlabTagApi> | { code: number; message: string; data: PagedResult<GitlabTagApi> }
   >("/gitlab/tags", {
     params: {
-      instanceId: Number(first.id),
+      instanceId: resolvedInstanceId,
       projectId,
       page: 1,
       pageSize: 100,

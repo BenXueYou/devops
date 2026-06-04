@@ -25,6 +25,9 @@ export class WorkspaceBlueprintProjectEntity {
   @Column({ type: "varchar", length: 255 })
   branch!: string;
 
+  @Column({ name: "ref_type", type: "varchar", length: 32, default: "branch" })
+  refType!: "branch" | "tag";
+
   @Column({ name: "sort", type: "integer" })
   sort!: number;
 

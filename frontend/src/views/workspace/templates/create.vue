@@ -138,6 +138,7 @@ async function submit() {
       projectId: Number(item.id),
       projectName: item.name,
       branch: form.branchBinding || item.defaultBranch || "develop",
+      refType: "branch",
     })),
   });
   ElMessage.success("模板已保存");

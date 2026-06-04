@@ -4,6 +4,7 @@ export interface WorkspaceBlueprintProject {
   projectId: number;
   projectName: string;
   branch: string;
+  refType: "branch" | "tag";
   order: number;
 }
 
@@ -21,6 +22,7 @@ export interface WorkspaceBlueprintProjectInput {
   projectId: number;
   projectName: string;
   branch: string;
+  refType?: "branch" | "tag";
   order: number;
 }
 

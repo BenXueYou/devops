@@ -6,6 +6,7 @@ interface PlanProject {
   projectId: number;
   projectName: string;
   branch: string;
+  refType?: "branch" | "tag";
   order: number;
 }
 
@@ -33,6 +34,7 @@ export class WorkspacePlanner {
         projectId: project.projectId,
         projectName: project.projectName,
         branch: project.branch,
+        refType: project.refType || "branch",
         targetDir: this.targetDirBuilder.build(project.projectName),
       })),
     };

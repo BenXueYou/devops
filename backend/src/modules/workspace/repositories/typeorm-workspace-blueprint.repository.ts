@@ -110,6 +110,7 @@ export class TypeOrmWorkspaceBlueprintRepository implements WorkspaceBlueprintRe
         projectId: project.projectId,
         projectName: project.projectName,
         branch: project.branch,
+        refType: project.refType || "branch",
         sort: project.order,
       }),
     );
@@ -132,6 +133,7 @@ export class TypeOrmWorkspaceBlueprintRepository implements WorkspaceBlueprintRe
           projectId: project.projectId,
           projectName: project.projectName,
           branch: project.branch,
+          refType: project.refType || "branch",
           order: project.sort,
         })),
     };

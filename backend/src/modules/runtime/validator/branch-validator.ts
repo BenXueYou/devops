@@ -17,38 +17,40 @@ export class BranchValidator {
     const provider = this.providerFactory.create(instance);
 
     for (const action of plan.actions) {
+      const refType = action.refType || "branch";
       if (!action.branch?.trim()) {
         issues.push({
           level: "ERROR",
-          code: "branch_empty",
-          message: `branch is empty for project ${action.projectName}`,
+          code: `${refType}_empty`,
+          message: `${refType} is empty for project ${action.projectName}`,
           meta: { projectId: action.projectId, projectName: action.projectName },
         });
         continue;
       }
 
       try {
-        const result = await provider.getBranches({
+        const query = {
           projectId: action.projectId,
           keyword: action.branch,
           page: 1,
           pageSize: 100,
-        });
+        };
+        const result = refType === "tag" ? await provider.getTags(query) : await provider.getBranches(query);
         const exists = result.items.some((item) => item.name === action.branch);
         if (!exists) {
           issues.push({
             level: "ERROR",
-            code: "branch_not_found",
-            message: `branch ${action.branch} not found in project ${action.projectName}`,
-            meta: { projectId: action.projectId, branch: action.branch },
+            code: `${refType}_not_found`,
+            message: `${refType} ${action.branch} not found in project ${action.projectName}`,
+            meta: { projectId: action.projectId, refType, branch: action.branch },
           });
         }
       } catch {
         issues.push({
           level: "WARNING",
-          code: "branch_validation_unavailable",
-          message: `branch validation unavailable for project ${action.projectName}`,
-          meta: { projectId: action.projectId },
+          code: `${refType}_validation_unavailable`,
+          message: `${refType} validation unavailable for project ${action.projectName}`,
+          meta: { projectId: action.projectId, refType },
         });
       }
     }

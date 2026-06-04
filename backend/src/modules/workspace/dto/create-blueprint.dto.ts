@@ -2,6 +2,7 @@ import { Type } from "class-transformer";
 import {
   ArrayMinSize,
   IsArray,
+  IsIn,
   IsInt,
   IsNotEmpty,
   IsOptional,
@@ -23,6 +24,10 @@ export class CreateBlueprintProjectDto {
   @IsString()
   @IsNotEmpty()
   branch!: string;
+
+  @IsOptional()
+  @IsIn(["branch", "tag"])
+  refType?: "branch" | "tag";
 
   @Type(() => Number)
   @IsInt()

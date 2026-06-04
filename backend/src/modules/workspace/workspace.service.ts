@@ -72,6 +72,7 @@ export class WorkspaceService {
         projectId: item.projectId,
         name: item.projectName,
         branch: item.branch,
+        refType: item.refType,
       })),
     };
   }
@@ -89,6 +90,7 @@ export class WorkspaceService {
         projectId: item.projectId,
         projectName: item.name,
         branch: item.branch,
+        refType: item.refType || "branch",
         order: index + 1,
       })),
     };
@@ -114,6 +116,7 @@ export class WorkspaceService {
         projectId: item.projectId,
         projectName: item.projectName,
         branch: item.branch,
+        refType: item.refType,
         order: item.order,
       }));
 

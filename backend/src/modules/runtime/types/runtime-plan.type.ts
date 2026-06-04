@@ -3,6 +3,7 @@ export interface RuntimePlanAction {
   projectId: number;
   projectName: string;
   branch: string;
+  refType?: "branch" | "tag";
   targetDir: string;
 }
 

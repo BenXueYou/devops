@@ -133,7 +133,7 @@ import {
   validateRuntimePlan,
   type RuntimeValidationResult,
 } from "@/api/runtime";
-import { getGitlabProjectBranches, getGitlabProjectTags } from "@/api/gitlab";
+import { getGitlabInstances, getGitlabProjectBranches, getGitlabProjectTags } from "@/api/gitlab";
 import { useWorkspaceStore } from "@/stores/workspace";
 
 interface ProjectSelectionRow {
@@ -221,17 +221,42 @@ async function loadTemplateDetails(templateId: string) {
     return;
   }
 
+  const instances = await getGitlabInstances();
+  const activeInstanceId = instances[0] ? Number(instances[0].id) : undefined;
+  const branchRequests = new Map<number, Promise<string[]>>();
+  const tagRequests = new Map<number, Promise<string[]>>();
+
+  const loadBranches = (projectId: number) => {
+    if (!activeInstanceId) {
+      return Promise.resolve([]);
+    }
+    if (!branchRequests.has(projectId)) {
+      branchRequests.set(projectId, getGitlabProjectBranches(projectId, activeInstanceId).catch(() => []));
+    }
+    return branchRequests.get(projectId)!;
+  };
+
+  const loadTags = (projectId: number) => {
+    if (!activeInstanceId) {
+      return Promise.resolve([]);
+    }
+    if (!tagRequests.has(projectId)) {
+      tagRequests.set(projectId, getGitlabProjectTags(projectId, activeInstanceId).catch(() => []));
+    }
+    return tagRequests.get(projectId)!;
+  };
+
   const selectionRows = await Promise.all(
     template.projects.map(async (project) => {
       const [branches, tags]: [string[], string[]] = await Promise.all([
-        getGitlabProjectBranches(project.projectId).catch(() => []),
-        getGitlabProjectTags(project.projectId).catch(() => []),
+        loadBranches(project.projectId),
+        loadTags(project.projectId),
       ]);
 
       const branchOptions = branches.length ? branches : [project.branch || "develop"];
       const tagOptions = tags;
       const branchFromTemplate = project.branch || branchOptions[0] || "develop";
-      const refType: "branch" | "tag" = tagOptions.includes(branchFromTemplate) ? "tag" : "branch";
+      const refType: "branch" | "tag" = project.refType || (tagOptions.includes(branchFromTemplate) ? "tag" : "branch");
       const refName =
         refType === "tag"
           ? branchFromTemplate
@@ -270,6 +295,7 @@ async function refreshRuntimePlan() {
 }
 
 async function syncProjectSelectionsToTemplate() {
+  debugger;
   const template = workspaceStore.currentTemplate;
   if (!template) {
     throw new Error("未找到模板详情");
@@ -281,11 +307,13 @@ async function syncProjectSelectionsToTemplate() {
       projectId: item.projectId,
       projectName: item.projectName,
       branch: item.refName,
+      refType: item.refType,
     })),
   });
 }
 
 async function nextStep() {
+  debugger;
   if (activeStep.value === 0) {
     if (!selectedTemplateId.value) {
       ElMessage.warning("请先单选一个 Blueprint");
@@ -317,6 +345,7 @@ async function nextStep() {
     try {
       await syncProjectSelectionsToTemplate();
       await refreshRuntimePlan();
+      debugger;
       validationResult.value = await validateRuntimePlan({ templateId: selectedTemplateId.value });
       activeStep.value = 2;
     } finally {

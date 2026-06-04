@@ -85,6 +85,7 @@ export class LocalShellGitExecutor implements RuntimeExecutor {
       await this.delay(500);
 
       for (const action of task.plan.actions) {
+        const refType = action.refType || "branch";
         const project = await provider.getProjectById(action.projectId);
         const targetDir = path.join(rootDir, action.targetDir);
 
@@ -119,6 +120,7 @@ export class LocalShellGitExecutor implements RuntimeExecutor {
                 payloadJson: {
                   projectId: action.projectId,
                   projectName: action.projectName,
+                  refType,
                   branch: action.branch,
                   retryCount,
                   maxRetry,
@@ -142,6 +144,7 @@ export class LocalShellGitExecutor implements RuntimeExecutor {
                 payloadJson: {
                   projectId: action.projectId,
                   projectName: action.projectName,
+                  refType,
                   branch: action.branch,
                   retryCount,
                 },
@@ -159,13 +162,13 @@ export class LocalShellGitExecutor implements RuntimeExecutor {
         await this.transitionService.transitionProgress(
           context.taskId,
           RuntimeTaskProgress.Checkout,
-          `checking out ${action.branch} for ${action.projectName}`,
+          `checking out ${refType} ${action.branch} for ${action.projectName}`,
         );
         await this.logRepository.create({
           taskId: context.taskId,
           level: "INFO",
           progress: RuntimeTaskProgress.Checkout,
-          message: `checked out ${action.branch} for ${action.projectName}`,
+          message: `checked out ${refType} ${action.branch} for ${action.projectName}`,
         });
       }
 
