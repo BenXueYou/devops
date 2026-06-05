@@ -3,7 +3,7 @@
     <template #header>
       <div class="panel-header">
         <span>Menu Tree</span>
-        <el-button size="small" type="primary" @click="$emit('create-root')">新增根菜单</el-button>
+        <el-button size="small" type="primary" @click="$emit('create-root')">新增应用</el-button>
       </div>
     </template>
 
@@ -18,9 +18,12 @@
       v-loading="loading"
     >
       <template #default="{ data }">
-        <div class="tree-node">
-          <span>{{ data.title }}</span>
-          <el-button link type="primary" size="small" @click.stop="$emit('create-child', data)">
+        <div class="tree-node" :class="{ 'is-disabled': data.effectiveEnabled === false }">
+          <span class="node-title">{{ data.title }}</span>
+          <el-tag size="small" effect="plain">{{ getTypeLabel(data) }}</el-tag>
+          <el-tag v-if="data.enabled === false" size="small" type="danger" effect="plain">已关闭</el-tag>
+          <el-tag v-else-if="data.effectiveEnabled === false" size="small" type="warning" effect="plain">已失效</el-tag>
+          <el-button v-if="canCreateChild(data)" link type="primary" size="small" @click.stop="$emit('create-child', data)">
             新增子项
           </el-button>
         </div>
@@ -30,6 +33,7 @@
 </template>
 
 <script setup lang="ts">
+import { ALLOWED_CHILD_TYPES, MENU_TYPE_LABEL } from "../types";
 import type { MenuTreeItem } from "../types";
 
 const props = defineProps<{
@@ -52,6 +56,14 @@ const treeProps = {
 function onNodeClick(node: MenuTreeItem) {
   emit("select", node);
 }
+
+function canCreateChild(node: MenuTreeItem) {
+  return ALLOWED_CHILD_TYPES[node.type].length > 0;
+}
+
+function getTypeLabel(node: MenuTreeItem) {
+  return MENU_TYPE_LABEL[node.type];
+}
 </script>
 
 <style scoped>
@@ -70,7 +82,18 @@ function onNodeClick(node: MenuTreeItem) {
   width: 100%;
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 8px;
+}
+
+.tree-node.is-disabled {
+  color: #94a3b8;
+}
+
+.node-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 </style>

@@ -44,6 +44,7 @@
       :submitting="submitting"
       :current-row="currentRow"
       :parent-id="dialogParentId"
+      :tree-data="treeData"
       @close="closeDialog"
       @submit="handleSubmit"
     />
@@ -66,7 +67,8 @@ import MenuTree from "./components/MenuTree.vue";
 import MenuTable from "./components/MenuTable.vue";
 import MenuFormDialog from "./components/MenuFormDialog.vue";
 import JsonPreview from "./components/JsonPreview.vue";
-import type { ApiEnvelope, MenuItem, MenuTreeItem } from "./types";
+import { ALLOWED_CHILD_TYPES } from "./types";
+import type { ApiEnvelope, MenuItem, MenuTreeItem, MenuType } from "./types";
 
 const loading = ref(false);
 const submitting = ref(false);
@@ -103,6 +105,10 @@ function openCreateRoot() {
 }
 
 function openCreateChild(row: MenuItem) {
+  if (ALLOWED_CHILD_TYPES[row.type].length === 0) {
+    ElMessage.warning("当前类型不支持新增子项");
+    return;
+  }
   dialogMode.value = "create";
   dialogParentId.value = row.id;
   currentRow.value = null;
@@ -127,10 +133,13 @@ function handleSelectNode(node: MenuTreeItem) {
 async function handleSubmit(payload: {
   id?: number;
   title: string;
-  path: string;
+  type: MenuType;
+  path?: string;
+  permissionCode?: string;
   icon?: string;
   sort?: number;
   parentId?: number;
+  enabled?: boolean;
 }) {
   submitting.value = true;
   try {
@@ -143,8 +152,11 @@ async function handleSubmit(payload: {
     }
     dialogVisible.value = false;
     await fetchData();
-  } catch {
-    ElMessage.error(dialogMode.value === "create" ? "新增失败" : "更新失败");
+  } catch (error) {
+    const message =
+      (error as { response?: { data?: { message?: string } } }).response?.data?.message ??
+      (dialogMode.value === "create" ? "新增失败" : "更新失败");
+    ElMessage.error(message);
   } finally {
     submitting.value = false;
   }

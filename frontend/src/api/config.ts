@@ -1,5 +1,6 @@
 import http, { unwrapApiData } from "@/api/http";
 import type { ConfigMenuItem } from "@/types/config";
+import type { MenuType } from "@/views/config/types";
 
 export async function getMenuTree() {
   return http.get("/config/tree");
@@ -11,10 +12,13 @@ export async function getMenuList() {
 
 export async function createMenu(payload: {
   title: string;
-  path: string;
+  type: MenuType;
+  path?: string;
+  permissionCode?: string;
   icon?: string;
   sort?: number;
   parentId?: number;
+  enabled?: boolean;
 }) {
   return http.post("/config/create", payload);
 }
@@ -22,10 +26,13 @@ export async function createMenu(payload: {
 export async function updateMenu(payload: {
   id: number;
   title?: string;
+  type?: MenuType;
   path?: string;
+  permissionCode?: string;
   icon?: string;
   sort?: number;
   parentId?: number;
+  enabled?: boolean;
 }) {
   return http.put("/config/update", payload);
 }

@@ -1,11 +1,21 @@
-import { IsInt, IsOptional, IsString, Min } from "class-validator";
+import { IsBoolean, IsIn, IsInt, IsNotEmpty, IsOptional, IsString, Min } from "class-validator";
+import { MENU_TYPES, MenuType } from "../menu-rules";
 
 export class CreateMenuDto {
   @IsString()
+  @IsNotEmpty()
   title!: string;
 
+  @IsIn(MENU_TYPES)
+  type!: MenuType;
+
+  @IsOptional()
   @IsString()
-  path!: string;
+  path?: string;
+
+  @IsOptional()
+  @IsString()
+  permissionCode?: string;
 
   @IsOptional()
   @IsString()
@@ -20,4 +30,8 @@ export class CreateMenuDto {
   @IsInt()
   @Min(0)
   parentId?: number;
+
+  @IsOptional()
+  @IsBoolean()
+  enabled?: boolean;
 }
