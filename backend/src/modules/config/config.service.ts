@@ -4,16 +4,31 @@ import { In, Repository } from "typeorm";
 import * as XLSX from "xlsx";
 import { CreateMenuDto } from "./dto/create-menu.dto";
 import { ConfigMenuEntity } from "./entities/config-menu.entity";
+import { ConfigMenuVersionEntity, MenuConfigVersionStatus } from "./entities/config-menu-version.entity";
+import { ConfigProductEntity } from "./entities/config-product.entity";
 import { UpdateMenuDto } from "./dto/update-menu.dto";
 import { ALLOWED_PARENT_TYPES, MAX_MENU_DEPTH, MENU_TYPES, MenuType, getParentTypeError } from "./menu-rules";
 
+const DEFAULT_PRODUCT_CODE = "default-product";
+const DEFAULT_VERSION = "1.0.0";
+
 export interface MenuItem {
   id: number;
+  uuid: number;
+  _id: number;
+  productId: number;
+  versionId: number;
   parentId: number;
   title: string;
+  name: string;
   type: MenuType;
   path: string;
+  permission: string;
   permissionCode: string;
+  __appId: number | null;
+  menuId: number | null;
+  buttonId: number | null;
+  dirId: number | null;
   icon: string;
   sort: number;
   enabled: boolean;
@@ -24,51 +39,261 @@ export interface MenuTreeItem extends MenuItem {
   children: MenuTreeItem[];
 }
 
+interface MenuContext {
+  productId: number;
+  versionId: number;
+}
+
+type ImportMenuNode = Record<string, unknown> & {
+  children?: ImportMenuNode[];
+  parentType?: MenuType | "root";
+};
+
 @Injectable()
 export class ConfigService {
   constructor(
     @InjectRepository(ConfigMenuEntity)
     private readonly repository: Repository<ConfigMenuEntity>,
+    @InjectRepository(ConfigProductEntity)
+    private readonly productRepository: Repository<ConfigProductEntity>,
+    @InjectRepository(ConfigMenuVersionEntity)
+    private readonly versionRepository: Repository<ConfigMenuVersionEntity>,
   ) {}
 
-  async list(): Promise<MenuItem[]> {
-    const menus = await this.repository.find({
-      order: {
-        sort: "ASC",
-        id: "ASC",
-      },
-    });
-
-    return this.withEffectiveEnabled(menus.map((item) => this.toItem(item)));
+  async products(): Promise<ConfigProductEntity[]> {
+    await this.ensureDefaultContext();
+    return this.productRepository.find({ order: { id: "ASC" } });
   }
 
-  async create(input: CreateMenuDto): Promise<MenuItem> {
+  async createProduct(input: Partial<ConfigProductEntity>): Promise<ConfigProductEntity> {
+    const code = String(input.code ?? "").trim();
+    const name = String(input.name ?? "").trim();
+    if (!code || !name) {
+      throw new BadRequestException("产品编码和名称不能为空");
+    }
+    if (await this.productRepository.exist({ where: { code } })) {
+      throw new BadRequestException("产品编码已存在");
+    }
+    const product = await this.productRepository.save(
+      this.productRepository.create({
+        code,
+        name,
+        description: String(input.description ?? ""),
+        enabled: input.enabled ?? true,
+      }),
+    );
+    await this.createVersion(product.id, { version: DEFAULT_VERSION, name: "默认菜单版本", isDefault: true });
+    return product;
+  }
+
+  async updateProduct(id: number, input: Partial<ConfigProductEntity>): Promise<ConfigProductEntity> {
+    const product = await this.productRepository.findOne({ where: { id } });
+    if (!product) {
+      throw new NotFoundException(`Product ${id} not found`);
+    }
+    const code = input.code === undefined ? product.code : String(input.code).trim();
+    const name = input.name === undefined ? product.name : String(input.name).trim();
+    if (!code || !name) {
+      throw new BadRequestException("产品编码和名称不能为空");
+    }
+    const duplicate = await this.productRepository.findOne({ where: { code } });
+    if (duplicate && duplicate.id !== id) {
+      throw new BadRequestException("产品编码已存在");
+    }
+    return this.productRepository.save({
+      ...product,
+      code,
+      name,
+      description: input.description === undefined ? product.description : String(input.description ?? ""),
+      enabled: input.enabled ?? product.enabled,
+    });
+  }
+
+  async deleteProduct(id: number): Promise<{ deletedId: number }> {
+    const product = await this.productRepository.findOne({ where: { id } });
+    if (!product) {
+      throw new NotFoundException(`Product ${id} not found`);
+    }
+    await this.repository.manager.transaction(async (manager) => {
+      await manager.delete(ConfigMenuEntity, { productId: id });
+      await manager.delete(ConfigMenuVersionEntity, { productId: id });
+      await manager.delete(ConfigProductEntity, { id });
+    });
+    return { deletedId: id };
+  }
+
+  async versions(productId: number): Promise<ConfigMenuVersionEntity[]> {
+    await this.ensureProduct(productId);
+    return this.versionRepository.find({ where: { productId }, order: { isDefault: "DESC", id: "DESC" } });
+  }
+
+  async createVersion(productId: number, input: Partial<ConfigMenuVersionEntity>): Promise<ConfigMenuVersionEntity> {
+    await this.ensureProduct(productId);
+    const version = String(input.version ?? "").trim();
+    const name = String(input.name ?? version).trim();
+    if (!version || !name) {
+      throw new BadRequestException("版本号和版本名称不能为空");
+    }
+    if (await this.versionRepository.exist({ where: { productId, version } })) {
+      throw new BadRequestException("版本号已存在");
+    }
+    return this.repository.manager.transaction(async (manager) => {
+      if (input.isDefault) {
+        await manager.update(ConfigMenuVersionEntity, { productId }, { isDefault: false });
+      }
+      return manager.save(ConfigMenuVersionEntity, {
+        productId,
+        version,
+        name,
+        status: input.status ?? "draft",
+        baseVersionId: input.baseVersionId ?? null,
+        isDefault: input.isDefault ?? false,
+      });
+    });
+  }
+
+  async updateVersion(versionId: number, input: Partial<ConfigMenuVersionEntity>): Promise<ConfigMenuVersionEntity> {
+    const version = await this.versionRepository.findOne({ where: { id: versionId } });
+    if (!version) {
+      throw new NotFoundException(`Version ${versionId} not found`);
+    }
+    const nextVersionNo = input.version === undefined ? version.version : String(input.version).trim();
+    const name = input.name === undefined ? version.name : String(input.name).trim();
+    if (!nextVersionNo || !name) {
+      throw new BadRequestException("版本号和版本名称不能为空");
+    }
+    const duplicate = await this.versionRepository.findOne({ where: { productId: version.productId, version: nextVersionNo } });
+    if (duplicate && duplicate.id !== versionId) {
+      throw new BadRequestException("版本号已存在");
+    }
+    return this.versionRepository.save({
+      ...version,
+      version: nextVersionNo,
+      name,
+      status: (input.status ?? version.status) as MenuConfigVersionStatus,
+    });
+  }
+
+  async deleteVersion(versionId: number): Promise<{ deletedId: number }> {
+    const version = await this.ensureVersionById(versionId);
+    if (version.isDefault) {
+      throw new BadRequestException("默认版本不能删除");
+    }
+    await this.repository.manager.transaction(async (manager) => {
+      await manager.delete(ConfigMenuEntity, { productId: version.productId, versionId });
+      await manager.delete(ConfigMenuVersionEntity, { id: versionId });
+    });
+    return { deletedId: versionId };
+  }
+
+  async copyVersion(versionId: number, input: Partial<ConfigMenuVersionEntity>): Promise<ConfigMenuVersionEntity> {
+    const source = await this.ensureVersionById(versionId);
+    const next = await this.createVersion(source.productId, {
+      version: input.version,
+      name: input.name,
+      baseVersionId: source.id,
+      status: "draft",
+      isDefault: false,
+    });
+
+    await this.repository.manager.transaction(async (manager) => {
+      const menus = await manager.find(ConfigMenuEntity, {
+        where: { productId: source.productId, versionId: source.id },
+        order: { parentId: "ASC", sort: "ASC", id: "ASC" },
+      });
+      const oldToNew = new Map<number, number>();
+      const pending = [...menus];
+      while (pending.length > 0) {
+        const menu = pending.shift() as ConfigMenuEntity;
+        if (menu.parentId !== 0 && !oldToNew.has(menu.parentId)) {
+          pending.push(menu);
+          continue;
+        }
+        const saved = await manager.save(ConfigMenuEntity, {
+          productId: source.productId,
+          versionId: next.id,
+          parentId: menu.parentId === 0 ? 0 : oldToNew.get(menu.parentId),
+          title: menu.title,
+          type: menu.type,
+          path: menu.path,
+          permissionCode: menu.permissionCode ?? "",
+          icon: menu.icon ?? "",
+          sort: menu.sort,
+          enabled: menu.enabled,
+        });
+        oldToNew.set(menu.id, saved.id);
+      }
+    });
+
+    return next;
+  }
+
+  async publishVersion(versionId: number): Promise<ConfigMenuVersionEntity> {
+    const version = await this.ensureVersionById(versionId);
+    if (version.status !== "draft") {
+      throw new BadRequestException("只有草稿版本允许发布");
+    }
+    return this.versionRepository.save({ ...version, status: "published", publishedAt: new Date() });
+  }
+
+  async setDefaultVersion(versionId: number): Promise<ConfigMenuVersionEntity> {
+    const version = await this.ensureVersionById(versionId);
+    return this.repository.manager.transaction(async (manager) => {
+      await manager.update(ConfigMenuVersionEntity, { productId: version.productId }, { isDefault: false });
+      await manager.update(ConfigMenuVersionEntity, { id: versionId }, { isDefault: true });
+      return manager.findOneByOrFail(ConfigMenuVersionEntity, { id: versionId });
+    });
+  }
+
+  async deprecateVersion(versionId: number): Promise<ConfigMenuVersionEntity> {
+    const version = await this.ensureVersionById(versionId);
+    if (version.isDefault) {
+      throw new BadRequestException("默认版本不能废弃");
+    }
+    return this.versionRepository.save({ ...version, status: "deprecated" });
+  }
+
+  async list(context?: Partial<MenuContext>): Promise<MenuItem[]> {
+    const ctx = await this.resolveContext(context);
+    const menus = await this.repository.find({
+      where: { productId: ctx.productId, versionId: ctx.versionId },
+      order: { sort: "ASC", id: "ASC" },
+    });
+
+    return this.withDerivedIds(this.withEffectiveEnabled(menus.map((item) => this.toItem(item))));
+  }
+
+  async create(input: CreateMenuDto, context?: Partial<MenuContext>): Promise<MenuItem> {
+    const ctx = await this.resolveContext(context);
     const parentId = input.parentId ?? 0;
     const type = input.type;
     await this.validateMenuRelation({
+      ...ctx,
       parentId,
       type,
       path: input.path ?? "",
-      permissionCode: input.permissionCode ?? "",
+      permission: this.getInputPermission(input),
     });
 
     const entity = this.repository.create({
+      ...ctx,
       parentId,
       title: input.title,
       type,
       path: input.path ?? "",
-      permissionCode: input.permissionCode ?? "",
+      permissionCode: this.getInputPermission(input),
       icon: input.icon ?? "",
       sort: input.sort ?? 0,
       enabled: input.enabled ?? true,
     });
 
     const saved = await this.repository.save(entity);
-    return (await this.list()).find((item) => item.id === saved.id) as MenuItem;
+    return (await this.list(ctx)).find((item) => item.id === saved.id) as MenuItem;
   }
 
-  async update(input: UpdateMenuDto): Promise<MenuItem> {
-    const old = await this.repository.findOne({ where: { id: input.id } });
+  async update(input: UpdateMenuDto, context?: Partial<MenuContext>): Promise<MenuItem> {
+    const ctx = await this.resolveContext(context);
+    const old = await this.repository.findOne({ where: { id: input.id, productId: ctx.productId, versionId: ctx.versionId } });
     if (!old) {
       throw new NotFoundException(`Menu ${input.id} not found`);
     }
@@ -78,57 +303,116 @@ export class ConfigService {
       title: input.title ?? old.title,
       type: input.type ?? old.type,
       path: input.path ?? old.path,
-      permissionCode: input.permissionCode ?? old.permissionCode,
-      icon: input.icon ?? old.icon,
+      permissionCode: this.getInputPermission(input, old.permissionCode),
+      icon: input.icon ?? old.icon ?? "",
       sort: input.sort ?? old.sort,
       parentId: input.parentId ?? old.parentId,
       enabled: input.enabled ?? old.enabled,
     };
 
     await this.validateMenuRelation({
+      ...ctx,
       id: old.id,
       parentId: next.parentId,
       type: next.type,
       path: next.path,
-      permissionCode: next.permissionCode,
+      permission: next.permissionCode,
     });
 
-    const updated = this.repository.merge(old, next);
-
-    const saved = await this.repository.save(updated);
-    return (await this.list()).find((item) => item.id === saved.id) as MenuItem;
+    const saved = await this.repository.save(this.repository.merge(old, next));
+    return (await this.list(ctx)).find((item) => item.id === saved.id) as MenuItem;
   }
 
-  async delete(id: number): Promise<{ deletedIds: number[] }> {
-    const exists = await this.repository.exist({ where: { id } });
+  async delete(id: number, context?: Partial<MenuContext>): Promise<{ deletedIds: number[] }> {
+    const ctx = await this.resolveContext(context);
+    await this.ensureDraftContext(ctx);
+    const exists = await this.repository.exist({ where: { id, productId: ctx.productId, versionId: ctx.versionId } });
     if (!exists) {
       throw new NotFoundException(`Menu ${id} not found`);
     }
 
-    const list = await this.list();
+    const list = await this.list(ctx);
     const deletedIds = this.collectChildrenIds(list, id);
-    await this.repository.delete({ id: In(deletedIds) });
+    await this.repository.delete({ id: In(deletedIds), productId: ctx.productId, versionId: ctx.versionId });
     return { deletedIds };
   }
 
-  async tree(): Promise<MenuTreeItem[]> {
-    return this.buildTree(await this.list(), 0);
+  async tree(context?: Partial<MenuContext>): Promise<MenuTreeItem[]> {
+    return this.buildTree(await this.list(context), 0);
   }
 
-  async exportJsonString(): Promise<string> {
-    return JSON.stringify(await this.tree(), null, 2);
+  async exportJsonString(context?: Partial<MenuContext>): Promise<string> {
+    return JSON.stringify(await this.tree(context), null, 2);
   }
 
-  async exportExcelBuffer(): Promise<Buffer> {
-    const list = await this.list();
+  async importJson(input: unknown, context?: Partial<MenuContext>): Promise<{ imported: number }> {
+    const ctx = await this.resolveContext(context);
+    await this.ensureDraftContext(ctx);
+    const roots = this.normalizeImportRoots(input);
+    let imported = 0;
+
+    await this.repository.manager.transaction(async (manager) => {
+      await manager.delete(ConfigMenuEntity, { productId: ctx.productId, versionId: ctx.versionId });
+
+      const saveNode = async (node: ImportMenuNode, parentId: number, depth: number): Promise<void> => {
+        if (depth > MAX_MENU_DEPTH) {
+          throw new BadRequestException(`菜单层级不能超过 ${MAX_MENU_DEPTH} 层`);
+        }
+
+        const item = this.normalizeImportNode(node, parentId);
+        const parentType = parentId === 0 ? "root" : item.parentType;
+        if (!ALLOWED_PARENT_TYPES[item.type].includes(parentType)) {
+          throw new BadRequestException(getParentTypeError(item.type));
+        }
+
+        if (item.type === "menu" && !item.path.trim()) {
+          throw new BadRequestException("菜单路由路径不能为空");
+        }
+
+        if (item.type === "button" && !item.permissionCode.trim()) {
+          throw new BadRequestException("按钮权限码不能为空");
+        }
+
+        const saved = await manager.save(ConfigMenuEntity, {
+          ...ctx,
+          parentId,
+          title: item.title,
+          type: item.type,
+          path: item.path,
+          permissionCode: item.permissionCode,
+          icon: item.icon,
+          sort: item.sort,
+          enabled: item.enabled,
+        });
+        imported += 1;
+
+        for (const child of node.children ?? []) {
+          child.parentType = item.type;
+          await saveNode(child, saved.id, depth + 1);
+        }
+      };
+
+      for (const root of roots) {
+        await saveNode(root, 0, 1);
+      }
+    });
+
+    return { imported };
+  }
+
+  async exportExcelBuffer(context?: Partial<MenuContext>): Promise<Buffer> {
+    const list = await this.list(context);
     const sheet = XLSX.utils.json_to_sheet(
       list.map((item) => ({
         id: item.id,
+        productId: item.productId,
+        versionId: item.versionId,
         parentId: item.parentId,
         title: item.title,
+        name: item.name,
         type: item.type,
         path: item.path,
-        permissionCode: item.permissionCode,
+        permission: item.permission,
         icon: item.icon,
         sort: item.sort,
         enabled: item.enabled,
@@ -137,10 +421,89 @@ export class ConfigService {
     );
     const workbook = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(workbook, sheet, "config_menu");
-    return XLSX.write(workbook, {
-      type: "buffer",
-      bookType: "xlsx",
-    }) as Buffer;
+    return XLSX.write(workbook, { type: "buffer", bookType: "xlsx" }) as Buffer;
+  }
+
+  private async resolveContext(context?: Partial<MenuContext>): Promise<MenuContext> {
+    await this.ensureDefaultContext();
+    if (context?.productId && context?.versionId) {
+      await this.ensureVersion(context.productId, context.versionId);
+      return { productId: context.productId, versionId: context.versionId };
+    }
+
+    const product =
+      (context?.productId ? await this.ensureProduct(context.productId) : null) ??
+      (await this.productRepository.findOne({ where: { code: DEFAULT_PRODUCT_CODE } }));
+    if (!product) {
+      throw new BadRequestException("产品项目不存在");
+    }
+
+    const version =
+      (context?.versionId ? await this.ensureVersion(product.id, context.versionId) : null) ??
+      (await this.versionRepository.findOne({ where: { productId: product.id, isDefault: true } })) ??
+      (await this.versionRepository.findOne({ where: { productId: product.id }, order: { id: "DESC" } }));
+    if (!version) {
+      throw new BadRequestException("菜单配置版本不存在");
+    }
+
+    return { productId: product.id, versionId: version.id };
+  }
+
+  private async ensureDefaultContext(): Promise<void> {
+    let product = await this.productRepository.findOne({ where: { code: DEFAULT_PRODUCT_CODE } });
+    if (!product) {
+      product = await this.productRepository.save({
+        code: DEFAULT_PRODUCT_CODE,
+        name: "默认产品项目",
+        description: "历史菜单配置自动迁移生成",
+        enabled: true,
+      });
+    }
+    let version = await this.versionRepository.findOne({ where: { productId: product.id, version: DEFAULT_VERSION } });
+    if (!version) {
+      version = await this.versionRepository.save({
+        productId: product.id,
+        version: DEFAULT_VERSION,
+        name: "默认菜单版本",
+        status: "draft",
+        isDefault: true,
+      });
+    }
+  }
+
+  private async ensureProduct(productId: number): Promise<ConfigProductEntity> {
+    const product = await this.productRepository.findOne({ where: { id: productId } });
+    if (!product) {
+      throw new BadRequestException("产品项目不存在");
+    }
+    if (!product.enabled) {
+      throw new BadRequestException("产品项目已停用");
+    }
+    return product;
+  }
+
+  private async ensureVersion(productId: number, versionId: number): Promise<ConfigMenuVersionEntity> {
+    await this.ensureProduct(productId);
+    const version = await this.versionRepository.findOne({ where: { id: versionId, productId } });
+    if (!version) {
+      throw new BadRequestException("菜单配置版本不存在或不属于当前产品");
+    }
+    return version;
+  }
+
+  private async ensureVersionById(versionId: number): Promise<ConfigMenuVersionEntity> {
+    const version = await this.versionRepository.findOne({ where: { id: versionId } });
+    if (!version) {
+      throw new NotFoundException(`Version ${versionId} not found`);
+    }
+    return version;
+  }
+
+  private async ensureDraftContext(context: MenuContext): Promise<void> {
+    const version = await this.ensureVersion(context.productId, context.versionId);
+    if (version.status !== "draft") {
+      throw new BadRequestException("只有草稿版本允许编辑菜单");
+    }
   }
 
   private buildTree(list: MenuItem[], parentId: number): MenuTreeItem[] {
@@ -154,11 +517,14 @@ export class ConfigService {
 
   private async validateMenuRelation(input: {
     id?: number;
+    productId: number;
+    versionId: number;
     parentId: number;
     type: MenuType;
     path: string;
-    permissionCode: string;
+    permission: string;
   }) {
+    await this.ensureDraftContext({ productId: input.productId, versionId: input.versionId });
     if (!MENU_TYPES.includes(input.type)) {
       throw new BadRequestException("菜单类型无效");
     }
@@ -167,7 +533,7 @@ export class ConfigService {
       throw new BadRequestException("菜单路由路径不能为空");
     }
 
-    if (input.type === "button" && !input.permissionCode.trim()) {
+    if (input.type === "button" && !input.permission.trim()) {
       throw new BadRequestException("按钮权限码不能为空");
     }
 
@@ -175,7 +541,7 @@ export class ConfigService {
       throw new BadRequestException("上级菜单不能选择自身");
     }
 
-    const menus = await this.repository.find();
+    const menus = await this.repository.find({ where: { productId: input.productId, versionId: input.versionId } });
     const parentType = input.parentId === 0 ? "root" : menus.find((item) => item.id === input.parentId)?.type;
 
     if (!parentType) {
@@ -216,38 +582,130 @@ export class ConfigService {
       visit(root, true);
     }
 
-    return list.map((item) => ({
-      ...item,
-      effectiveEnabled: effective.get(item.id) ?? item.enabled,
-    }));
+    return list.map((item) => ({ ...item, effectiveEnabled: effective.get(item.id) ?? item.enabled }));
   }
 
   private collectChildrenIds(list: MenuItem[], rootId: number): number[] {
     const ids: number[] = [rootId];
     const queue = [rootId];
-
     while (queue.length > 0) {
       const currentId = queue.shift() as number;
       const children = list.filter((item) => item.parentId === currentId).map((item) => item.id);
       ids.push(...children);
       queue.push(...children);
     }
-
     return [...new Set(ids)];
   }
 
   private toItem(entity: ConfigMenuEntity): MenuItem {
     return {
       id: entity.id,
+      uuid: entity.id,
+      _id: entity.id,
+      productId: entity.productId,
+      versionId: entity.versionId,
       parentId: entity.parentId,
       title: entity.title,
+      name: entity.title,
       type: entity.type ?? "menu",
       path: entity.path,
+      permission: entity.permissionCode ?? "",
       permissionCode: entity.permissionCode ?? "",
-      icon: entity.icon,
+      __appId: null,
+      menuId: null,
+      buttonId: null,
+      dirId: null,
+      icon: entity.icon ?? "",
       sort: entity.sort,
       enabled: entity.enabled ?? true,
       effectiveEnabled: entity.enabled ?? true,
+    };
+  }
+
+  private withDerivedIds(list: MenuItem[]): MenuItem[] {
+    const byId = new Map(list.map((item) => [item.id, item]));
+    const appIdCache = new Map<number, number | null>();
+    const resolveAppId = (item: MenuItem): number | null => {
+      if (appIdCache.has(item.id)) {
+        return appIdCache.get(item.id) ?? null;
+      }
+      const visited = new Set<number>();
+      let current: MenuItem | undefined = item;
+      while (current) {
+        if (visited.has(current.id)) {
+          appIdCache.set(item.id, null);
+          return null;
+        }
+        visited.add(current.id);
+        if (current.type === "app") {
+          appIdCache.set(item.id, current.id);
+          return current.id;
+        }
+        current = current.parentId === 0 ? undefined : byId.get(current.parentId);
+      }
+      appIdCache.set(item.id, null);
+      return null;
+    };
+
+    return list.map((item) => ({
+      ...item,
+      uuid: item.id,
+      _id: item.id,
+      __appId: resolveAppId(item),
+      menuId: item.type === "menu" ? item.id : null,
+      buttonId: item.type === "button" ? item.id : null,
+      dirId: item.type === "directory" ? item.id : null,
+    }));
+  }
+
+  private getInputPermission(input: { permission?: string; permissionCode?: string }, fallback = ""): string {
+    return input.permission ?? input.permissionCode ?? fallback;
+  }
+
+  private normalizeImportRoots(input: unknown): ImportMenuNode[] {
+    const payload = typeof input === "string" ? JSON.parse(input) : input;
+    const roots = Array.isArray(payload)
+      ? payload
+      : Array.isArray((payload as { menus?: unknown }).menus)
+        ? (payload as { menus: unknown[] }).menus
+        : Array.isArray((payload as { data?: unknown }).data)
+          ? (payload as { data: unknown[] }).data
+          : null;
+    if (!roots) {
+      throw new BadRequestException("菜单 JSON 格式无效");
+    }
+    return roots as ImportMenuNode[];
+  }
+
+  private normalizeImportNode(node: ImportMenuNode, parentId: number) {
+    const rawType = String(node.type ?? (parentId === 0 ? "app" : "menu")).toLowerCase();
+    const typeMap: Record<string, MenuType> = {
+      app: "app",
+      directory: "directory",
+      dir: "directory",
+      menu: "menu",
+      button: "button",
+    };
+    const type = typeMap[rawType];
+    if (!type) {
+      throw new BadRequestException("菜单类型无效");
+    }
+
+    const title = String(node.title ?? node.name ?? "").trim();
+    if (!title) {
+      throw new BadRequestException("菜单名称不能为空");
+    }
+
+    const sortValue = Number(node.sort ?? 0);
+    return {
+      title,
+      type,
+      path: String(node.path ?? ""),
+      permissionCode: String(node.permission ?? node.permissionCode ?? ""),
+      icon: String(node.icon ?? ""),
+      sort: Number.isFinite(sortValue) ? sortValue : 0,
+      enabled: typeof node.enabled === "boolean" ? node.enabled : true,
+      parentType: node.parentType as MenuType | "root",
     };
   }
 
@@ -271,7 +729,6 @@ export class ConfigService {
     let depth = 0;
     let current = list.find((item) => item.id === id);
     const visited = new Set<number>();
-
     while (current) {
       if (visited.has(current.id)) {
         throw new BadRequestException("菜单层级存在循环引用");
@@ -280,7 +737,6 @@ export class ConfigService {
       depth += 1;
       current = current.parentId === 0 ? undefined : list.find((item) => item.id === current?.parentId);
     }
-
     return depth;
   }
 

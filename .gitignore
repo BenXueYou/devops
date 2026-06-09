@@ -1,5 +1,6 @@
 node_modules/
 dist/
+dist-*.zip
 coverage/
 .env
 .env.*
@@ -16,3 +17,4 @@ logs/*
 .zip
 backend/exports/runtime/*
 backend/workspace/runtime/*
+deploy

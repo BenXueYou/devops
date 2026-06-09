@@ -3,7 +3,7 @@
     <template #header>
       <div class="panel-header">
         <span>Menu Tree</span>
-        <el-button size="small" type="primary" @click="$emit('create-root')">新增应用</el-button>
+        <el-button size="small" type="primary" :disabled="readonly" @click="$emit('create-root')">新增应用</el-button>
       </div>
     </template>
 
@@ -23,7 +23,14 @@
           <el-tag size="small" effect="plain">{{ getTypeLabel(data) }}</el-tag>
           <el-tag v-if="data.enabled === false" size="small" type="danger" effect="plain">已关闭</el-tag>
           <el-tag v-else-if="data.effectiveEnabled === false" size="small" type="warning" effect="plain">已失效</el-tag>
-          <el-button v-if="canCreateChild(data)" link type="primary" size="small" @click.stop="$emit('create-child', data)">
+          <el-button
+            v-if="canCreateChild(data)"
+            link
+            type="primary"
+            size="small"
+            :disabled="readonly"
+            @click.stop="$emit('create-child', data)"
+          >
             新增子项
           </el-button>
         </div>
@@ -40,6 +47,7 @@ const props = defineProps<{
   treeData: MenuTreeItem[];
   loading: boolean;
   selectedNodeId: number | null;
+  readonly?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -58,7 +66,7 @@ function onNodeClick(node: MenuTreeItem) {
 }
 
 function canCreateChild(node: MenuTreeItem) {
-  return ALLOWED_CHILD_TYPES[node.type].length > 0;
+  return !props.readonly && ALLOWED_CHILD_TYPES[node.type].length > 0;
 }
 
 function getTypeLabel(node: MenuTreeItem) {

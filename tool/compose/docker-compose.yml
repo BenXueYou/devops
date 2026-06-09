@@ -1,0 +1,78 @@
+services:
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: devops-postgres
+    restart: unless-stopped
+    env_file:
+      - ../config/postgres.env
+    ports:
+      - "5432:5432"
+    volumes:
+      - ../postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - devops-network
+
+  backend:
+    image: node:22-alpine
+    container_name: devops-backend
+    working_dir: /app
+    restart: unless-stopped
+    env_file:
+      - ../config/backend.env
+    volumes:
+      - ../backend/current:/app
+      - ../logs/backend:/app/logs
+      - ../workspace:/app/workspace
+    command: >
+      sh -c "
+      if [ -f package.json ]; then
+        npm install &&
+        node dist/main.js
+      else
+        echo 'Waiting deployment package...' &&
+        tail -f /dev/null
+      fi
+      "
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "3000:3000"
+    healthcheck:
+      test: ["CMD-SHELL", "wget --spider -q http://localhost:3000/health || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    networks:
+      - devops-network
+
+  frontend:
+    image: nginx:1.27-alpine
+    container_name: devops-frontend
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_started
+    ports:
+      - "8081:80"
+    volumes:
+      - ../frontend/current:/usr/share/nginx/html:ro
+      - ../config/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ../logs/frontend:/var/log/nginx
+    healthcheck:
+      test: ["CMD-SHELL", "wget --spider -q http://localhost:80/index.html || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    networks:
+      - devops-network
+
+networks:
+  devops-network:
+    driver: bridge

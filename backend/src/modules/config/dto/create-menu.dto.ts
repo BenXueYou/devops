@@ -15,6 +15,10 @@ export class CreateMenuDto {
 
   @IsOptional()
   @IsString()
+  permission?: string;
+
+  @IsOptional()
+  @IsString()
   permissionCode?: string;
 
   @IsOptional()

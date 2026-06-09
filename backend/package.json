@@ -5,8 +5,9 @@
   "scripts": {
     "start": "npm run build && node dist/main.js",
     "start:dev": "ts-node src/main.ts",
-    "build": "tsc -p tsconfig.json",
-    "clean": "rm -rf dist",
+    "build": "npm run clean && tsc -p tsconfig.json",
+    "build:deploy": "npm run build && node scripts/build-deploy.js",
+    "clean": "node -e \"const fs=require('fs'); for (const p of ['dist','tsconfig.tsbuildinfo']) fs.rmSync(p,{recursive:true,force:true});\"",
     "typeorm": "node -r ts-node/register ./node_modules/typeorm/cli.js -d src/database/data-source.ts",
     "migration:generate": "npm run clean && npm run build && npm run typeorm -- migration:generate src/migrations/InitPersistence",
     "migration:run": "npm run typeorm -- migration:run",

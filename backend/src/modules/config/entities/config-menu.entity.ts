@@ -6,6 +6,12 @@ export class ConfigMenuEntity {
   @PrimaryGeneratedColumn()
   id!: number;
 
+  @Column({ name: "product_id", type: "integer", default: 1 })
+  productId!: number;
+
+  @Column({ name: "version_id", type: "integer", default: 1 })
+  versionId!: number;
+
   @Column({ name: "parent_id", type: "integer", default: 0 })
   parentId!: number;
 
