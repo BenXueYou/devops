@@ -356,6 +356,8 @@ async function handleSubmit(payload: {
   id?: number;
   title: string;
   type: MenuType;
+  appId?: string;
+  appName?: string;
   path?: string;
   permissionCode?: string;
   icon?: string;

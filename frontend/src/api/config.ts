@@ -82,6 +82,8 @@ export async function getMenuList(context?: MenuContext) {
 export async function createMenu(payload: {
   title: string;
   type: MenuType;
+  appId?: string;
+  appName?: string;
   path?: string;
   permissionCode?: string;
   icon?: string;
@@ -96,6 +98,8 @@ export async function updateMenu(payload: {
   id: number;
   title?: string;
   type?: MenuType;
+  appId?: string;
+  appName?: string;
   path?: string;
   permissionCode?: string;
   icon?: string;

@@ -18,8 +18,17 @@ export class ConfigMenuEntity {
   @Column({ type: "varchar", length: 255 })
   title!: string;
 
-  @Column({ type: "varchar", length: 32, default: "menu" })
+  @Column({ type: "varchar", length: 32, default: "MENU" })
   type!: MenuType;
+
+  @Column({ name: "app_id", type: "varchar", length: 128, default: "" })
+  appId!: string;
+
+  @Column({ name: "app_name", type: "varchar", length: 255, default: "" })
+  appName!: string;
+
+  @Column({ name: "stable_id", type: "varchar", length: 128, default: "" })
+  stableId!: string;
 
   @Column({ type: "varchar", length: 512 })
   path!: string;

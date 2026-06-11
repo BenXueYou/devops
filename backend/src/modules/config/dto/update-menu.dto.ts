@@ -17,6 +17,14 @@ export class UpdateMenuDto {
 
   @IsOptional()
   @IsString()
+  appId?: string;
+
+  @IsOptional()
+  @IsString()
+  appName?: string;
+
+  @IsOptional()
+  @IsString()
   path?: string;
 
   @IsOptional()

@@ -11,6 +11,14 @@
         </el-select>
       </el-form-item>
 
+      <el-form-item :label="appIdLabel" prop="appId">
+        <el-input v-model="form.appId" :placeholder="appIdPlaceholder" />
+      </el-form-item>
+
+      <el-form-item v-if="form.type === 'APP'" label="应用名称" prop="appName">
+        <el-input v-model="form.appName" placeholder="默认取菜单名称" />
+      </el-form-item>
+
       <el-form-item label="上级菜单" prop="parentId">
         <el-tree-select
           v-model="form.parentId"
@@ -78,6 +86,8 @@ const emit = defineEmits<{
       id?: number;
       title: string;
       type: MenuType;
+      appId?: string;
+      appName?: string;
       path?: string;
       permissionCode?: string;
       icon?: string;
@@ -91,7 +101,9 @@ const emit = defineEmits<{
 const formRef = ref<FormInstance>();
 const form = reactive({
   title: "",
-  type: "app" as MenuType,
+  type: "APP" as MenuType,
+  appId: "",
+  appName: "",
   path: "",
   permissionCode: "",
   icon: "",
@@ -103,6 +115,8 @@ const form = reactive({
 const rules: FormRules = {
   title: [{ required: true, message: "请输入菜单名称", trigger: "blur" }],
   type: [{ required: true, message: "请选择菜单类型", trigger: "change" }],
+  appId: [{ validator: validateAppId, trigger: "blur" }],
+  appName: [{ validator: validateAppName, trigger: "blur" }],
   parentId: [{ validator: validateParentType, trigger: "change" }],
   path: [{ validator: validatePath, trigger: "blur" }],
   permissionCode: [{ validator: validatePermissionCode, trigger: "blur" }],
@@ -133,17 +147,26 @@ const typeOptions = computed(() => {
 });
 
 const pathLabel = computed(() => {
-  if (form.type === "menu") {
+  if (form.type === "MENU") {
     return "路由路径";
   }
   return "路径/标识";
 });
 
 const pathPlaceholder = computed(() => {
-  if (form.type === "menu") {
+  if (form.type === "MENU") {
     return "例如 /config/menu";
   }
   return "可选";
+});
+
+const appIdLabel = computed(() => (form.type === "APP" ? "应用编码" : "绑定应用ID"));
+
+const appIdPlaceholder = computed(() => {
+  if (form.type === "APP") {
+    return "例如 vmicro-app-system";
+  }
+  return "可选；为空时继承上级应用";
 });
 
 watch(
@@ -156,6 +179,8 @@ watch(
     if (props.mode === "edit" && props.currentRow) {
       form.title = props.currentRow.title;
       form.type = props.currentRow.type;
+      form.appId = props.currentRow.appId ?? "";
+      form.appName = props.currentRow.appName ?? props.currentRow.title;
       form.path = props.currentRow.path;
       form.permissionCode = props.currentRow.permissionCode;
       form.icon = props.currentRow.icon;
@@ -164,7 +189,9 @@ watch(
       form.enabled = props.currentRow.enabled;
     } else {
       form.title = "";
-      form.type = ALLOWED_CHILD_TYPES[getParentType(props.parentId)][0] ?? "app";
+      form.type = ALLOWED_CHILD_TYPES[getParentType(props.parentId)][0] ?? "APP";
+      form.appId = "";
+      form.appName = "";
       form.path = "";
       form.permissionCode = "";
       form.icon = "";
@@ -182,6 +209,8 @@ watch(
   () => {
     formRef.value?.validateField("path");
     formRef.value?.validateField("permissionCode");
+    formRef.value?.validateField("appId");
+    formRef.value?.validateField("appName");
   },
 );
 
@@ -195,6 +224,8 @@ async function handleSubmit() {
     id: props.mode === "edit" ? props.currentRow?.id : undefined,
     title: form.title,
     type: form.type,
+    appId: form.appId.trim(),
+    appName: form.type === "APP" ? form.appName || form.title : undefined,
     path: form.path,
     permissionCode: form.permissionCode,
     icon: form.icon,
@@ -219,8 +250,24 @@ function validateParentType(_: unknown, value: number, callback: (error?: Error)
   callback();
 }
 
+function validateAppId(_: unknown, value: string, callback: (error?: Error) => void) {
+  if (form.type === "APP" && !value?.trim()) {
+    callback(new Error("请输入应用编码"));
+    return;
+  }
+  callback();
+}
+
+function validateAppName(_: unknown, value: string, callback: (error?: Error) => void) {
+  if (form.type === "APP" && !(value || form.title)?.trim()) {
+    callback(new Error("请输入应用名称"));
+    return;
+  }
+  callback();
+}
+
 function validatePath(_: unknown, value: string, callback: (error?: Error) => void) {
-  if (form.type === "menu" && !value?.trim()) {
+  if (form.type === "MENU" && !value?.trim()) {
     callback(new Error("请输入路由路径"));
     return;
   }
@@ -228,7 +275,7 @@ function validatePath(_: unknown, value: string, callback: (error?: Error) => vo
 }
 
 function validatePermissionCode(_: unknown, value: string, callback: (error?: Error) => void) {
-  if (form.type === "button" && !value?.trim()) {
+  if (form.type === "BUTTON" && !value?.trim()) {
     callback(new Error("请输入权限码"));
     return;
   }

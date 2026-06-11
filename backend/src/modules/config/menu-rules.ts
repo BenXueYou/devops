@@ -1,19 +1,19 @@
-export type MenuType = "app" | "directory" | "menu" | "button";
+export type MenuType = "APP" | "DIR" | "MENU" | "BUTTON";
 
-export const MENU_TYPES: MenuType[] = ["app", "directory", "menu", "button"];
+export const MENU_TYPES: MenuType[] = ["APP", "DIR", "MENU", "BUTTON"];
 
 export const MENU_TYPE_LABEL: Record<MenuType, string> = {
-  app: "应用",
-  directory: "目录",
-  menu: "菜单",
-  button: "按钮",
+  APP: "应用",
+  DIR: "目录",
+  MENU: "菜单",
+  BUTTON: "按钮",
 };
 
 export const ALLOWED_PARENT_TYPES: Record<MenuType, Array<MenuType | "root">> = {
-  app: ["root"],
-  directory: ["app", "directory"],
-  menu: ["app", "directory"],
-  button: ["menu"],
+  APP: ["root"],
+  DIR: ["APP", "DIR"],
+  MENU: ["APP", "DIR"],
+  BUTTON: ["MENU"],
 };
 
 export const MAX_MENU_DEPTH = 10;

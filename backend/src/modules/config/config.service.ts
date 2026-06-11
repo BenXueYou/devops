@@ -14,18 +14,21 @@ const DEFAULT_VERSION = "1.0.0";
 
 export interface MenuItem {
   id: number;
-  uuid: number;
-  _id: number;
+  uuid: number | string;
+  __id: string;
+  _id: string;
   productId: number;
   versionId: number;
   parentId: number;
   title: string;
   name: string;
   type: MenuType;
+  appId: string;
+  appName: string;
   path: string;
   permission: string;
   permissionCode: string;
-  __appId: number | null;
+  __appId: string | null;
   menuId: number | null;
   buttonId: number | null;
   dirId: number | null;
@@ -215,6 +218,9 @@ export class ConfigService {
           parentId: menu.parentId === 0 ? 0 : oldToNew.get(menu.parentId),
           title: menu.title,
           type: menu.type,
+          appId: menu.appId ?? "",
+          appName: menu.appName ?? "",
+          stableId: menu.stableId ?? "",
           path: menu.path,
           permissionCode: menu.permissionCode ?? "",
           icon: menu.icon ?? "",
@@ -271,6 +277,8 @@ export class ConfigService {
       ...ctx,
       parentId,
       type,
+      appId: input.appId ?? "",
+      appName: input.appName ?? input.title ?? "",
       path: input.path ?? "",
       permission: this.getInputPermission(input),
     });
@@ -280,6 +288,9 @@ export class ConfigService {
       parentId,
       title: input.title,
       type,
+      appId: (input.appId ?? "").trim(),
+      appName: type === "APP" ? (input.appName ?? input.title ?? "").trim() : "",
+      stableId: "",
       path: input.path ?? "",
       permissionCode: this.getInputPermission(input),
       icon: input.icon ?? "",
@@ -302,6 +313,8 @@ export class ConfigService {
       ...old,
       title: input.title ?? old.title,
       type: input.type ?? old.type,
+      appId: input.appId === undefined ? (old.appId ?? "") : input.appId.trim(),
+      appName: (input.type ?? old.type) === "APP" ? (input.appName ?? old.appName ?? input.title ?? old.title).trim() : "",
       path: input.path ?? old.path,
       permissionCode: this.getInputPermission(input, old.permissionCode),
       icon: input.icon ?? old.icon ?? "",
@@ -315,11 +328,16 @@ export class ConfigService {
       id: old.id,
       parentId: next.parentId,
       type: next.type,
+      appId: next.appId,
+      appName: next.appName,
       path: next.path,
       permission: next.permissionCode,
     });
 
     const saved = await this.repository.save(this.repository.merge(old, next));
+    if (old.type === "APP" && next.type === "APP" && (old.appId ?? "") !== next.appId) {
+      await this.updateDescendantAppIds(ctx, old.id, old.appId ?? "", next.appId);
+    }
     return (await this.list(ctx)).find((item) => item.id === saved.id) as MenuItem;
   }
 
@@ -342,7 +360,7 @@ export class ConfigService {
   }
 
   async exportJsonString(context?: Partial<MenuContext>): Promise<string> {
-    return JSON.stringify(await this.tree(context), null, 2);
+    return JSON.stringify(this.withExportAppIds(await this.tree(context)), null, 2);
   }
 
   async importJson(input: unknown, context?: Partial<MenuContext>): Promise<{ imported: number }> {
@@ -365,11 +383,15 @@ export class ConfigService {
           throw new BadRequestException(getParentTypeError(item.type));
         }
 
-        if (item.type === "menu" && !item.path.trim()) {
+        if (item.type === "APP" && (!item.appId.trim() || !item.appName.trim())) {
+          throw new BadRequestException(!item.appId.trim() ? "应用编码不能为空" : "应用名称不能为空");
+        }
+
+        if (item.type === "MENU" && !item.path.trim()) {
           throw new BadRequestException("菜单路由路径不能为空");
         }
 
-        if (item.type === "button" && !item.permissionCode.trim()) {
+        if (item.type === "BUTTON" && !item.permissionCode.trim()) {
           throw new BadRequestException("按钮权限码不能为空");
         }
 
@@ -378,6 +400,9 @@ export class ConfigService {
           parentId,
           title: item.title,
           type: item.type,
+          appId: item.appId,
+          appName: item.type === "APP" ? item.appName : "",
+          stableId: item.stableId,
           path: item.path,
           permissionCode: item.permissionCode,
           icon: item.icon,
@@ -405,14 +430,22 @@ export class ConfigService {
     const sheet = XLSX.utils.json_to_sheet(
       list.map((item) => ({
         id: item.id,
+        uuid: item.uuid,
+        __id: item.__id,
         productId: item.productId,
         versionId: item.versionId,
         parentId: item.parentId,
         title: item.title,
         name: item.name,
         type: item.type,
+        appId: item.appId,
+        appName: item.appName,
         path: item.path,
         permission: item.permission,
+        __appId: item.__appId,
+        menuId: item.menuId,
+        dirId: item.dirId,
+        buttonId: item.buttonId,
         icon: item.icon,
         sort: item.sort,
         enabled: item.enabled,
@@ -515,12 +548,26 @@ export class ConfigService {
       }));
   }
 
+  private withExportAppIds(nodes: MenuTreeItem[]): MenuTreeItem[] {
+    return nodes.map((node) => {
+      const appId = node.appId || node.__appId || "";
+      return {
+        ...node,
+        appId,
+        __appId: node.__appId || appId || null,
+        children: this.withExportAppIds(node.children ?? []),
+      };
+    });
+  }
+
   private async validateMenuRelation(input: {
     id?: number;
     productId: number;
     versionId: number;
     parentId: number;
     type: MenuType;
+    appId: string;
+    appName: string;
     path: string;
     permission: string;
   }) {
@@ -529,11 +576,19 @@ export class ConfigService {
       throw new BadRequestException("菜单类型无效");
     }
 
-    if (input.type === "menu" && !input.path.trim()) {
+    if (input.type === "APP" && !input.appId.trim()) {
+      throw new BadRequestException("应用编码不能为空");
+    }
+
+    if (input.type === "APP" && !input.appName.trim()) {
+      throw new BadRequestException("应用名称不能为空");
+    }
+
+    if (input.type === "MENU" && !input.path.trim()) {
       throw new BadRequestException("菜单路由路径不能为空");
     }
 
-    if (input.type === "button" && !input.permission.trim()) {
+    if (input.type === "BUTTON" && !input.permission.trim()) {
       throw new BadRequestException("按钮权限码不能为空");
     }
 
@@ -597,17 +652,49 @@ export class ConfigService {
     return [...new Set(ids)];
   }
 
+  private async updateDescendantAppIds(
+    context: MenuContext,
+    rootId: number,
+    previousAppId: string,
+    nextAppId: string,
+  ): Promise<void> {
+    const menus = await this.repository.find({ where: { productId: context.productId, versionId: context.versionId } });
+    const ids = this.collectEntityDescendantIds(menus, rootId);
+    const inheritedValues = new Set(["", previousAppId, String(rootId)].filter((value) => value !== undefined));
+    const targets = menus.filter((item) => ids.includes(item.id) && inheritedValues.has(item.appId ?? ""));
+    if (targets.length === 0) {
+      return;
+    }
+    await this.repository.update({ id: In(targets.map((item) => item.id)), productId: context.productId, versionId: context.versionId }, { appId: nextAppId });
+  }
+
+  private collectEntityDescendantIds(list: ConfigMenuEntity[], rootId: number): number[] {
+    const ids: number[] = [];
+    const queue = [rootId];
+    while (queue.length > 0) {
+      const currentId = queue.shift() as number;
+      const children = list.filter((item) => item.parentId === currentId).map((item) => item.id);
+      ids.push(...children);
+      queue.push(...children);
+    }
+    return ids;
+  }
+
   private toItem(entity: ConfigMenuEntity): MenuItem {
+    const stableId = entity.stableId || String(entity.id);
     return {
       id: entity.id,
-      uuid: entity.id,
-      _id: entity.id,
+      uuid: stableId,
+      __id: stableId,
+      _id: stableId,
       productId: entity.productId,
       versionId: entity.versionId,
       parentId: entity.parentId,
       title: entity.title,
       name: entity.title,
-      type: entity.type ?? "menu",
+      type: entity.type ?? "MENU",
+      appId: entity.appId ?? "",
+      appName: entity.appName ?? "",
       path: entity.path,
       permission: entity.permissionCode ?? "",
       permissionCode: entity.permissionCode ?? "",
@@ -624,10 +711,14 @@ export class ConfigService {
 
   private withDerivedIds(list: MenuItem[]): MenuItem[] {
     const byId = new Map(list.map((item) => [item.id, item]));
-    const appIdCache = new Map<number, number | null>();
-    const resolveAppId = (item: MenuItem): number | null => {
+    const appIdCache = new Map<number, string | null>();
+    const resolveAppId = (item: MenuItem): string | null => {
       if (appIdCache.has(item.id)) {
         return appIdCache.get(item.id) ?? null;
+      }
+      if (item.appId) {
+        appIdCache.set(item.id, item.appId);
+        return item.appId;
       }
       const visited = new Set<number>();
       let current: MenuItem | undefined = item;
@@ -637,9 +728,10 @@ export class ConfigService {
           return null;
         }
         visited.add(current.id);
-        if (current.type === "app") {
-          appIdCache.set(item.id, current.id);
-          return current.id;
+        if (current.type === "APP") {
+          const appId = current.appId || String(current.id);
+          appIdCache.set(item.id, appId);
+          return appId;
         }
         current = current.parentId === 0 ? undefined : byId.get(current.parentId);
       }
@@ -649,12 +741,13 @@ export class ConfigService {
 
     return list.map((item) => ({
       ...item,
-      uuid: item.id,
-      _id: item.id,
+      uuid: item.__id || item.id,
+      __id: item.__id || String(item.id),
+      _id: item.__id || String(item.id),
       __appId: resolveAppId(item),
-      menuId: item.type === "menu" ? item.id : null,
-      buttonId: item.type === "button" ? item.id : null,
-      dirId: item.type === "directory" ? item.id : null,
+      menuId: item.type === "MENU" ? item.id : null,
+      buttonId: item.type === "BUTTON" ? item.id : null,
+      dirId: item.type === "DIR" ? item.id : null,
     }));
   }
 
@@ -678,18 +771,11 @@ export class ConfigService {
   }
 
   private normalizeImportNode(node: ImportMenuNode, parentId: number) {
-    const rawType = String(node.type ?? (parentId === 0 ? "app" : "menu")).toLowerCase();
-    const typeMap: Record<string, MenuType> = {
-      app: "app",
-      directory: "directory",
-      dir: "directory",
-      menu: "menu",
-      button: "button",
-    };
-    const type = typeMap[rawType];
-    if (!type) {
+    const rawType = node.type === undefined && parentId === 0 ? "APP" : String(node.type ?? "");
+    if (!MENU_TYPES.includes(rawType as MenuType)) {
       throw new BadRequestException("菜单类型无效");
     }
+    const type = rawType as MenuType;
 
     const title = String(node.title ?? node.name ?? "").trim();
     if (!title) {
@@ -697,9 +783,15 @@ export class ConfigService {
     }
 
     const sortValue = Number(node.sort ?? 0);
+    const appId = String(node.appId ?? node.__appId ?? "").trim();
+    const appName = String(node.appName ?? node.name ?? node.title ?? "").trim();
+    const stableId = String(node.__id ?? node._id ?? node.uuid ?? node.id ?? "").trim();
     return {
       title,
       type,
+      appId,
+      appName,
+      stableId,
       path: String(node.path ?? ""),
       permissionCode: String(node.permission ?? node.permissionCode ?? ""),
       icon: String(node.icon ?? ""),
