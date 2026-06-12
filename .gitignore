@@ -18,4 +18,6 @@ logs/*
 backend/exports/runtime/*
 backend/workspace/runtime/*
 deploy
+!tool/deploy/
+!tool/deploy/**
 demo/
