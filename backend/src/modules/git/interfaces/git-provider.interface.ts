@@ -60,6 +60,16 @@ export interface GitNamespacesResult {
   total: number;
 }
 
+export interface GitPipeline {
+  id: number;
+  status: string;
+  ref: string;
+  webUrl?: string;
+  createdAt?: string;
+  updatedAt?: string;
+  finishedAt?: string | null;
+}
+
 export interface GitProvider {
   getProjects(input: {
     keyword?: string;
@@ -95,6 +105,17 @@ export interface GitProvider {
     visibility?: "private" | "internal" | "public";
     namespaceId?: number;
   }): Promise<GitProjectDetail>;
+
+  triggerPipeline(input: {
+    projectId: number;
+    ref: string;
+    variables?: Record<string, string>;
+  }): Promise<GitPipeline>;
+
+  getPipeline(input: {
+    projectId: number;
+    pipelineId: number;
+  }): Promise<GitPipeline>;
 
   testConnection(): Promise<{ ok: boolean; message: string }>;
 }

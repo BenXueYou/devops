@@ -70,6 +70,51 @@ interface GitlabBranchQuery {
   pageSize?: number;
 }
 
+export interface CiBuildProjectPayload {
+  projectId: number;
+  projectName: string;
+  pathWithNamespace?: string;
+  ref: string;
+}
+
+export interface CiBuildProject {
+  id: number;
+  taskId: number;
+  projectId: number;
+  projectName: string;
+  pathWithNamespace: string;
+  ref: string;
+  pipelineId: number | null;
+  status: string;
+  webUrl: string | null;
+  errorMessage: string | null;
+  triggeredAt: string | null;
+  finishedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CiBuildTask {
+  id: number;
+  gitInstanceId: number;
+  productName: string;
+  taskName: string;
+  version: string;
+  description: string;
+  status: "pending" | "running" | "success" | "failed" | "partial";
+  triggeredBy: string | null;
+  errorMessage: string | null;
+  startedAt: string | null;
+  finishedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  projectCount: number;
+  successCount: number;
+  failedCount: number;
+  runningCount: number;
+  projects: CiBuildProject[];
+}
+
 export function getInstances() {
   return http.get<GitlabInstanceApi[] | ApiEnvelope<GitlabInstanceApi[]>>("/gitlab/instances");
 }
@@ -100,6 +145,38 @@ export function getBranches(params: GitlabBranchQuery) {
   return http.get<PagedResult<GitlabBranchApi> | ApiEnvelope<PagedResult<GitlabBranchApi>>>("/gitlab/branches", {
     params,
   });
+}
+
+export function triggerCiBuild(payload: {
+  instanceId: number;
+  productName: string;
+  taskName?: string;
+  version?: string;
+  description?: string;
+  projects: CiBuildProjectPayload[];
+  triggeredBy?: string;
+}) {
+  return http.post<ApiEnvelope<CiBuildTask>>("/gitlab/ci/tasks", payload);
+}
+
+export function getCiBuildTasks(params: { instanceId?: number; page?: number; pageSize?: number }) {
+  return http.get<ApiEnvelope<PagedResult<CiBuildTask>>>("/gitlab/ci/tasks", { params });
+}
+
+export function getCiBuildTask(id: number) {
+  return http.get<ApiEnvelope<CiBuildTask>>(`/gitlab/ci/tasks/${id}`);
+}
+
+export function refreshCiBuildTask(id: number) {
+  return http.post<ApiEnvelope<CiBuildTask>>(`/gitlab/ci/tasks/${id}/refresh`);
+}
+
+export function rebuildCiBuildTask(id: number) {
+  return http.post<ApiEnvelope<CiBuildTask>>(`/gitlab/ci/tasks/${id}/rebuild`);
+}
+
+export function retryCiBuildProject(taskId: number, projectRowId: number) {
+  return http.post<ApiEnvelope<CiBuildTask>>(`/gitlab/ci/tasks/${taskId}/projects/${projectRowId}/retry`);
 }
 
 export async function getGitlabInstances(): Promise<GitlabHealth[]> {

@@ -93,6 +93,7 @@ const menus: SidebarMenuItem[] = [
     children: [
       { key: "gitlab-instances", title: "实例管理", route: "/gitlab/instances", icon: Connection },
       { key: "gitlab-projects", title: "项目浏览", route: "/gitlab/projects", icon: Files },
+      { key: "gitlab-ci", title: "CI/CD 打包", route: "/gitlab/ci", icon: Monitor },
     ],
   },
   {

@@ -15,6 +15,16 @@ interface GitlabProjectPayload {
   web_url: string;
 }
 
+interface GitlabPipelinePayload {
+  id: number;
+  status: string;
+  ref: string;
+  web_url?: string;
+  created_at?: string;
+  updated_at?: string;
+  finished_at?: string | null;
+}
+
 @Injectable()
 export class GitlabClient {
   async getProjects(
@@ -112,6 +122,43 @@ export class GitlabClient {
     }
 
     return response.json();
+  }
+
+  async triggerPipeline(
+    config: ClientConfig,
+    input: { projectId: number; ref: string; variables?: Record<string, string> },
+  ): Promise<GitlabPipelinePayload> {
+    const variables = Object.entries(input.variables ?? {}).map(([key, value]) => ({ key, value }));
+    const response = await fetch(`${config.baseUrl}/api/v4/projects/${input.projectId}/pipeline`, {
+      method: "POST",
+      headers: this.buildHeaders(config.token),
+      body: JSON.stringify({
+        ref: input.ref,
+        variables,
+      }),
+    });
+
+    if (!response.ok) {
+      const detail = await response.text();
+      throw new Error(`GitLab triggerPipeline failed: ${response.status} ${detail}`);
+    }
+
+    return response.json() as Promise<GitlabPipelinePayload>;
+  }
+
+  async getPipeline(
+    config: ClientConfig,
+    input: { projectId: number; pipelineId: number },
+  ): Promise<GitlabPipelinePayload> {
+    const response = await fetch(`${config.baseUrl}/api/v4/projects/${input.projectId}/pipelines/${input.pipelineId}`, {
+      headers: this.buildHeaders(config.token),
+    });
+
+    if (!response.ok) {
+      throw new Error(`GitLab getPipeline failed: ${response.status}`);
+    }
+
+    return response.json() as Promise<GitlabPipelinePayload>;
   }
 
   async createProject(

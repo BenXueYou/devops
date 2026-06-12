@@ -13,4 +13,16 @@ export const gitlabRoutes: RouteRecordRaw[] = [
     component: () => import("@/views/gitlab/projects.vue"),
     meta: { title: "项目浏览" },
   },
+  {
+    path: "gitlab/ci",
+    name: "GitlabCiBuild",
+    component: () => import("@/views/gitlab/ci-build.vue"),
+    meta: { title: "CI/CD 打包" },
+  },
+  {
+    path: "gitlab/ci/:id",
+    name: "GitlabCiBuildDetail",
+    component: () => import("@/views/gitlab/ci-build/detail.vue"),
+    meta: { title: "打包详情" },
+  },
 ];

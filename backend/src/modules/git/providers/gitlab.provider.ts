@@ -9,6 +9,7 @@ import {
   GitProjectDetail,
   GitProject,
   GitProjectsResult,
+  GitPipeline,
   GitProvider,
   GitTagsResult,
   GitTag,
@@ -246,6 +247,44 @@ class GitlabProviderRuntime implements GitProvider {
       this.cache.set(cacheKey, existResult, 20000);
       return existResult;
     }
+  }
+
+  async triggerPipeline(input: {
+    projectId: number;
+    ref: string;
+    variables?: Record<string, string>;
+  }): Promise<GitPipeline> {
+    const pipeline = await this.gitlabClient.triggerPipeline(
+      { baseUrl: this.config.baseUrl, token: this.config.token },
+      input,
+    );
+
+    return {
+      id: pipeline.id,
+      status: pipeline.status,
+      ref: pipeline.ref,
+      webUrl: pipeline.web_url,
+      createdAt: pipeline.created_at,
+      updatedAt: pipeline.updated_at,
+      finishedAt: pipeline.finished_at,
+    };
+  }
+
+  async getPipeline(input: { projectId: number; pipelineId: number }): Promise<GitPipeline> {
+    const pipeline = await this.gitlabClient.getPipeline(
+      { baseUrl: this.config.baseUrl, token: this.config.token },
+      input,
+    );
+
+    return {
+      id: pipeline.id,
+      status: pipeline.status,
+      ref: pipeline.ref,
+      webUrl: pipeline.web_url,
+      createdAt: pipeline.created_at,
+      updatedAt: pipeline.updated_at,
+      finishedAt: pipeline.finished_at,
+    };
   }
 
   testConnection(): Promise<{ ok: boolean; message: string }> {

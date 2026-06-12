@@ -91,7 +91,17 @@ Authorization: Bearer <token>
 - `branch`
 - `tag`
 
-### 4.4 RuntimeTaskStatus
+### 4.4 CiBuildTaskStatus
+
+- `pending`
+- `running`
+- `success`
+- `failed`
+- `partial`
+
+子项目 pipeline 状态使用 GitLab pipeline 原始状态，例如 `pending`、`running`、`success`、`failed`、`canceled` 等。
+
+### 4.5 RuntimeTaskStatus
 
 - `pending`
 - `validated`
@@ -101,7 +111,7 @@ Authorization: Bearer <token>
 - `failed`
 - `cancelled`
 
-### 4.5 RuntimeTaskProgress
+### 4.6 RuntimeTaskProgress
 
 - `queued`
 - `preparing`
@@ -110,14 +120,14 @@ Authorization: Bearer <token>
 - `completed`
 - `failed`
 
-### 4.6 RuntimeWorkspaceStatus（任务内工作区状态）
+### 4.7 RuntimeWorkspaceStatus（任务内工作区状态）
 
 - `created`
 - `active`
 - `expired`
 - `cleaned`
 
-### 4.7 RuntimeWorkspaceLifecycleStatus（工作区元数据状态）
+### 4.8 RuntimeWorkspaceLifecycleStatus（工作区元数据状态）
 
 - `created`
 - `active`
@@ -950,6 +960,133 @@ Query 参数：
 }
 ```
 
+### 8.10 查询 CI/CD 打包任务列表
+
+- 方法：`GET`
+- 路径：`/api/gitlab/ci/tasks`
+- 鉴权：是
+
+Query 参数：
+
+- `instanceId`：number，可选，最小 `1`
+- `page`：number，可选，默认 `1`，最小 `1`
+- `pageSize`：number，可选，默认 `20`，最小 `1`
+
+响应 `data`：
+
+```json
+{
+  "items": [
+    {
+      "id": 1,
+      "gitInstanceId": 1,
+      "productName": "基础平台",
+      "taskName": "基础平台提测包",
+      "version": "2.1.0",
+      "description": "本次提测构建",
+      "status": "running",
+      "triggeredBy": null,
+      "errorMessage": null,
+      "startedAt": "2026-06-12T04:00:00.000Z",
+      "finishedAt": null,
+      "createdAt": "2026-06-12T04:00:00.000Z",
+      "updatedAt": "2026-06-12T04:00:00.000Z",
+      "projectCount": 2,
+      "successCount": 1,
+      "failedCount": 0,
+      "runningCount": 1,
+      "projects": []
+    }
+  ],
+  "page": 1,
+  "pageSize": 20,
+  "total": 1
+}
+```
+
+### 8.11 查询 CI/CD 打包任务详情
+
+- 方法：`GET`
+- 路径：`/api/gitlab/ci/tasks/:id`
+- 鉴权：是
+
+响应 `data`：`GitCiBuildTask`
+
+### 8.12 触发 CI/CD 打包任务
+
+- 方法：`POST`
+- 路径：`/api/gitlab/ci/tasks`
+- 鉴权：是
+
+请求体：
+
+```json
+{
+  "instanceId": 1,
+  "productName": "基础平台提测包",
+  "taskName": "基础平台提测包",
+  "version": "2.1.0",
+  "description": "本次提测构建",
+  "triggeredBy": "admin",
+  "projects": [
+    {
+      "projectId": 101,
+      "projectName": "backend",
+      "pathWithNamespace": "group/backend",
+      "ref": "main"
+    },
+    {
+      "projectId": 102,
+      "projectName": "frontend",
+      "pathWithNamespace": "group/frontend",
+      "ref": "release-1.0"
+    }
+  ]
+}
+```
+
+字段约束：
+
+- `instanceId`：number，必填，最小 `1`
+- `productName`：string，必填，兼容字段，当前可与任务名称保持一致
+- `taskName`：string，可选，任务名称；未传时使用 `productName`
+- `version`：string，可选，产品/发布版本；当前页面必填
+- `description`：string，可选，任务描述
+- `triggeredBy`：string，可选
+- `projects`：数组，必填，至少 1 项
+- `projects[].projectId`：number，必填，最小 `1`
+- `projects[].projectName`：string，必填
+- `projects[].pathWithNamespace`：string，可选
+- `projects[].ref`：string，必填，分支或 tag 名称
+
+响应 `data`：`GitCiBuildTask`
+
+说明：
+
+- 后端会逐个调用 GitLab `POST /projects/:id/pipeline`
+- 会向 pipeline 传入变量 `PRODUCT_NAME`、`PRODUCT_VERSION` 和 `DEVOPS_BUILD_TASK_ID`
+- 单个仓库触发失败不会中断其他仓库，任务会聚合为 `failed` 或 `partial`
+
+### 8.13 刷新 CI/CD 打包任务状态
+
+- 方法：`POST`
+- 路径：`/api/gitlab/ci/tasks/:id/refresh`
+- 鉴权：是
+
+响应 `data`：`GitCiBuildTask`
+
+说明：会查询各子项目 pipeline 状态，并刷新任务聚合状态。
+
+### 8.14 重新打包
+
+- 方法：`POST`
+- 路径：`/api/gitlab/ci/tasks/:id/rebuild`
+- 鉴权：是
+
+响应 `data`：新的 `GitCiBuildTask`
+
+说明：会基于历史任务中的产品名称、仓库和分支，创建并触发一条新的打包任务。
+
 ## 9. Workspace 蓝图模块
 
 ### 9.1 获取蓝图列表
@@ -1661,7 +1798,49 @@ Path 参数：
 }
 ```
 
-### 11.6 RuntimePlan
+### 11.6 GitCiBuildTask
+
+```json
+{
+  "id": 1,
+  "gitInstanceId": 1,
+  "productName": "基础平台",
+  "taskName": "基础平台提测包",
+  "version": "2.1.0",
+  "description": "本次提测构建",
+  "status": "running",
+  "triggeredBy": null,
+  "errorMessage": null,
+  "startedAt": "ISO Date",
+  "finishedAt": null,
+  "createdAt": "ISO Date",
+  "updatedAt": "ISO Date",
+  "projectCount": 2,
+  "successCount": 1,
+  "failedCount": 0,
+  "runningCount": 1,
+  "projects": [
+    {
+      "id": 1,
+      "taskId": 1,
+      "projectId": 101,
+      "projectName": "backend",
+      "pathWithNamespace": "group/backend",
+      "ref": "main",
+      "pipelineId": 9001,
+      "status": "running",
+      "webUrl": "http://gitlab.local/group/backend/-/pipelines/9001",
+      "errorMessage": null,
+      "triggeredAt": "ISO Date",
+      "finishedAt": null,
+      "createdAt": "ISO Date",
+      "updatedAt": "ISO Date"
+    }
+  ]
+}
+```
+
+### 11.7 RuntimePlan
 
 ```json
 {
@@ -1681,7 +1860,7 @@ Path 参数：
 }
 ```
 
-### 11.7 RuntimeValidationResult
+### 11.8 RuntimeValidationResult
 
 ```json
 {
@@ -1699,7 +1878,7 @@ Path 参数：
 }
 ```
 
-### 11.8 RuntimeTask
+### 11.9 RuntimeTask
 
 ```json
 {
@@ -1729,7 +1908,7 @@ Path 参数：
 }
 ```
 
-### 11.9 RuntimeWorkspace
+### 11.10 RuntimeWorkspace
 
 ```json
 {
