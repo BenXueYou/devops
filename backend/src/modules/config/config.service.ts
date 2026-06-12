@@ -318,7 +318,7 @@ export class ConfigService {
       path: input.path ?? old.path,
       permissionCode: this.getInputPermission(input, old.permissionCode),
       icon: input.icon ?? old.icon ?? "",
-      sort: input.sort ?? old.sort,
+      sort: input.sort === undefined ? old.sort : input.sort,
       parentId: input.parentId ?? old.parentId,
       enabled: input.enabled ?? old.enabled,
     };
@@ -363,11 +363,16 @@ export class ConfigService {
     return JSON.stringify(this.withExportAppIds(await this.tree(context)), null, 2);
   }
 
-  async importJson(input: unknown, context?: Partial<MenuContext>): Promise<{ imported: number }> {
+  async importJson(
+    input: unknown,
+    context?: Partial<MenuContext>,
+  ): Promise<{ imported: number; iconImported: number; sortImported: number }> {
     const ctx = await this.resolveContext(context);
     await this.ensureDraftContext(ctx);
     const roots = this.normalizeImportRoots(input);
     let imported = 0;
+    let iconImported = 0;
+    let sortImported = 0;
 
     await this.repository.manager.transaction(async (manager) => {
       await manager.delete(ConfigMenuEntity, { productId: ctx.productId, versionId: ctx.versionId });
@@ -410,6 +415,12 @@ export class ConfigService {
           enabled: item.enabled,
         });
         imported += 1;
+        if (item.icon) {
+          iconImported += 1;
+        }
+        if (item.hasExplicitSort) {
+          sortImported += 1;
+        }
 
         for (const child of node.children ?? []) {
           child.parentType = item.type;
@@ -422,7 +433,7 @@ export class ConfigService {
       }
     });
 
-    return { imported };
+    return { imported, iconImported, sortImported };
   }
 
   async exportExcelBuffer(context?: Partial<MenuContext>): Promise<Buffer> {
@@ -782,7 +793,7 @@ export class ConfigService {
       throw new BadRequestException("菜单名称不能为空");
     }
 
-    const sortValue = Number(node.sort ?? 0);
+    const sortResult = this.readImportNumber(node, ["sort", "sortNo", "order", "orderNo", "rank", "sequence"], 0);
     const appId = String(node.appId ?? node.__appId ?? "").trim();
     const appName = String(node.appName ?? node.name ?? node.title ?? "").trim();
     const stableId = String(node.__id ?? node._id ?? node.uuid ?? node.id ?? "").trim();
@@ -794,11 +805,54 @@ export class ConfigService {
       stableId,
       path: String(node.path ?? ""),
       permissionCode: String(node.permission ?? node.permissionCode ?? ""),
-      icon: String(node.icon ?? ""),
-      sort: Number.isFinite(sortValue) ? sortValue : 0,
+      icon: this.readImportString(node, ["icon", "iconName", "meta.icon", "meta.iconName", "meta.iconfont"]),
+      sort: sortResult.value,
+      hasExplicitSort: sortResult.found,
       enabled: typeof node.enabled === "boolean" ? node.enabled : true,
       parentType: node.parentType as MenuType | "root",
     };
+  }
+
+  private readImportString(node: ImportMenuNode, paths: string[], fallback = ""): string {
+    for (const path of paths) {
+      const value = this.readImportPath(node, path);
+      if (typeof value === "string") {
+        const normalized = value.trim();
+        if (normalized) {
+          return normalized;
+        }
+        continue;
+      }
+      if (typeof value === "number" || typeof value === "boolean") {
+        return String(value);
+      }
+    }
+    return fallback;
+  }
+
+  private readImportNumber(node: ImportMenuNode, paths: string[], fallback = 0): { value: number; found: boolean } {
+    for (const path of paths) {
+      const value = this.readImportPath(node, path);
+      if (typeof value === "number" && Number.isFinite(value)) {
+        return { value, found: true };
+      }
+      if (typeof value === "string" && value.trim() !== "") {
+        const parsed = Number(value);
+        if (Number.isFinite(parsed)) {
+          return { value: parsed, found: true };
+        }
+      }
+    }
+    return { value: fallback, found: false };
+  }
+
+  private readImportPath(node: ImportMenuNode, path: string): unknown {
+    return path.split(".").reduce<unknown>((current, key) => {
+      if (current && typeof current === "object" && key in current) {
+        return (current as Record<string, unknown>)[key];
+      }
+      return undefined;
+    }, node);
   }
 
   private isDescendant(list: ConfigMenuEntity[], rootId: number, targetId: number): boolean {

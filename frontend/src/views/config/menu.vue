@@ -435,10 +435,13 @@ async function handleImportJson(event: Event) {
       confirmButtonText: "确认导入",
       cancelButtonText: "取消",
     });
-    await importMenuJson(payload, menuContext.value);
+    const response = await importMenuJson(payload, menuContext.value);
+    const result = (response.data as ApiEnvelope<{ imported: number; iconImported?: number; sortImported?: number }>).data;
     selectedNodeId.value = null;
     await fetchData();
-    ElMessage.success("JSON 导入成功");
+    ElMessage.success(
+      `JSON 导入成功，菜单 ${result.imported} 条，图标 ${result.iconImported ?? 0} 条，排序 ${result.sortImported ?? 0} 条`,
+    );
   } catch (error) {
     if (error === "cancel" || error === "close") {
       return;

@@ -30,18 +30,24 @@
     </template>
 
     <div class="stats-row">
-      <el-tag type="primary">实例: {{ activeInstanceName || "未选择" }}</el-tag>
-      <el-tag type="info">命名空间: {{ namespaceCount }}</el-tag>
-      <el-tag type="success">当前项目: {{ filteredProjects.length }}</el-tag>
-      <el-tag type="warning">分组行: {{ groupedRows.length }}</el-tag>
+      <div class="stats-tags">
+        <el-tag type="primary">实例: {{ activeInstanceName || "未选择" }}</el-tag>
+        <el-tag type="info">命名空间: {{ namespaceCount }}</el-tag>
+        <el-tag type="success">当前项目: {{ filteredProjects.length }}</el-tag>
+        <el-tag type="warning">分组行: {{ groupedRows.length }}</el-tag>
+      </div>
+      <div class="expand-actions">
+        <el-button size="small" :disabled="!groupedRows.length" @click="expandAllRows">全部展开</el-button>
+        <el-button size="small" :disabled="!groupedRows.length" @click="collapseAllRows">全部收起</el-button>
+      </div>
     </div>
 
     <el-table
+      ref="tableRef"
       :data="groupedRows"
       stripe
       row-key="rowKey"
       :tree-props="{ children: 'children' }"
-      :default-expand-all="true"
     >
       <el-table-column label="项目名称" min-width="240">
         <template #default="{ row }">
@@ -80,8 +86,9 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
+import { computed, nextTick, onMounted, ref } from "vue";
 import { ElMessage } from "element-plus";
+import type { TableInstance } from "element-plus";
 import { useAsyncState } from "@/hooks/useAsyncState";
 import type { GitlabProject } from "@/types/gitlab";
 import { getInstances, getProjects, GITLAB_ACTIVE_INSTANCE_STORAGE_KEY } from "@/api/gitlab";
@@ -103,6 +110,7 @@ interface GitlabInstanceOption {
 const keyword = ref("");
 const instances = ref<GitlabInstanceOption[]>([]);
 const projects = ref<GitlabProject[]>([]);
+const tableRef = ref<TableInstance>();
 const activeInstanceId = ref<number | null>(readActiveInstanceId());
 const { loading, run } = useAsyncState();
 
@@ -248,6 +256,21 @@ async function handleInstanceChange(value: number) {
   await loadProjects();
 }
 
+async function setAllRowsExpanded(expanded: boolean) {
+  await nextTick();
+  for (const row of groupedRows.value) {
+    tableRef.value?.toggleRowExpansion(row, expanded);
+  }
+}
+
+function expandAllRows() {
+  void setAllRowsExpanded(true);
+}
+
+function collapseAllRows() {
+  void setAllRowsExpanded(false);
+}
+
 onMounted(async () => {
   await run(async () => {
     await loadInstances();
@@ -270,7 +293,18 @@ onMounted(async () => {
 
 .stats-row {
   display: flex;
+  align-items: center;
+  justify-content: space-between;
   gap: 8px;
+  flex-wrap: wrap;
   margin-bottom: 10px;
+}
+
+.stats-tags,
+.expand-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 </style>
