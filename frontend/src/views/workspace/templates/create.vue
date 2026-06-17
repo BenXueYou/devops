@@ -15,8 +15,14 @@
         <el-input v-model="form.description" type="textarea" />
       </el-form-item>
       <el-form-item label="Group Selection">
-        <el-select v-model="form.namespace" placeholder="先选择命名空间" style="width: 100%" filterable>
-          <el-option v-for="item in namespaceOptions" :key="item" :label="item" :value="item" />
+        <el-select
+          v-model="form.namespaceId"
+          placeholder="先选择命名空间"
+          style="width: 100%"
+          filterable
+          :loading="namespaceLoading"
+        >
+          <el-option v-for="item in namespaceOptions" :key="item.id" :label="item.fullPath" :value="item.id" />
         </el-select>
       </el-form-item>
       <el-form-item label="Project Selection">
@@ -25,7 +31,8 @@
           multiple
           placeholder="根据命名空间选择项目"
           style="width: 100%"
-          :disabled="!form.namespace"
+          :disabled="!form.namespaceId"
+          :loading="projectLoading"
           filterable
         >
           <el-option
@@ -50,66 +57,122 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch } from "vue";
+import { onMounted, reactive, ref, watch } from "vue";
 import { ElMessage } from "element-plus";
 import { useRouter } from "vue-router";
 import { useWorkspaceStore } from "@/stores/workspace";
-import { getGitlabInstances, getGitlabProjects } from "@/api/gitlab";
+import { getGitlabInstances, getNamespaces, getProjects } from "@/api/gitlab";
 import { useAsyncState } from "@/hooks/useAsyncState";
 import type { GitlabProject } from "@/types/gitlab";
+import { unwrapApiData } from "@/api/http";
 
 const router = useRouter();
 const workspaceStore = useWorkspaceStore();
 const { loading, run } = useAsyncState();
 
 const projects = ref<GitlabProject[]>([]);
+const namespaceOptions = ref<Array<{ id: number; name: string; fullPath: string }>>([]);
 const gitInstanceId = ref<number | null>(null);
+const namespaceLoading = ref(false);
+const projectLoading = ref(false);
 
 const form = reactive({
   name: "",
   description: "",
-  namespace: "",
+  namespaceId: null as number | null,
   projects: [] as string[],
   branchBinding: "develop",
 });
 
-const namespaceOptions = computed(() => {
-  const set = new Set<string>();
-  for (const item of projects.value) {
-    set.add(getNamespace(item.pathWithNamespace));
-  }
-  return Array.from(set).sort((a, b) => a.localeCompare(b));
-});
-
-const filteredProjects = computed(() => {
-  if (!form.namespace) {
-    return [];
-  }
-  return projects.value.filter((item) => getNamespace(item.pathWithNamespace) === form.namespace);
-});
+const filteredProjects = projects;
 
 watch(
-  () => form.namespace,
-  () => {
+  () => form.namespaceId,
+  async () => {
     form.projects = [];
+    await loadProjects();
   },
 );
 
-function getNamespace(pathWithNamespace: string): string {
-  const parts = pathWithNamespace.split("/").filter(Boolean);
-  if (parts.length <= 1) {
-    return "(无命名空间)";
-  }
-  return parts.slice(0, -1).join("/");
-}
-
 onMounted(async () => {
   await run(async () => {
-    const [instances, projectList] = await Promise.all([getGitlabInstances(), getGitlabProjects()]);
+    const instances = await getGitlabInstances();
     gitInstanceId.value = instances.length ? Number(instances[0].id) : null;
-    projects.value = projectList;
+    await loadNamespaces();
   });
 });
+
+async function loadNamespaces() {
+  if (!gitInstanceId.value) {
+    namespaceOptions.value = [];
+    return;
+  }
+
+  namespaceLoading.value = true;
+  try {
+    const pageSize = 100;
+    let page = 1;
+    const rows: Array<{ id: number; name: string; fullPath: string }> = [];
+
+    while (true) {
+      const response = await getNamespaces({ instanceId: gitInstanceId.value, page, pageSize });
+      const result = unwrapApiData(response.data);
+      rows.push(...result.items);
+
+      if (result.items.length < pageSize || rows.length >= result.total) {
+        break;
+      }
+      page += 1;
+    }
+
+    namespaceOptions.value = rows.sort((a, b) => a.fullPath.localeCompare(b.fullPath));
+  } finally {
+    namespaceLoading.value = false;
+  }
+}
+
+async function loadProjects() {
+  if (!gitInstanceId.value || !form.namespaceId) {
+    projects.value = [];
+    return;
+  }
+
+  projectLoading.value = true;
+  try {
+    const pageSize = 100;
+    let page = 1;
+    const rows: GitlabProject[] = [];
+
+    while (true) {
+      const response = await getProjects({
+        instanceId: gitInstanceId.value,
+        namespaceId: form.namespaceId,
+        page,
+        pageSize,
+      });
+      const result = unwrapApiData(response.data);
+      rows.push(
+        ...result.items.map((item) => ({
+          id: String(item.id),
+          name: item.name,
+          pathWithNamespace: item.pathWithNamespace || item.name,
+          defaultBranch: item.defaultBranch,
+          visibility: item.visibility,
+          updatedAt: item.updatedAt || item.lastActivityAt || "-",
+        })),
+      );
+
+      if (result.items.length < pageSize || rows.length >= result.total) {
+        break;
+      }
+      page += 1;
+    }
+
+    projects.value = rows;
+  } finally {
+    projectLoading.value = false;
+  }
+}
 
 async function submit() {
   if (!gitInstanceId.value) {
@@ -117,7 +180,7 @@ async function submit() {
     return;
   }
 
-  if (!form.namespace) {
+  if (!form.namespaceId) {
     ElMessage.warning("请先选择命名空间");
     return;
   }

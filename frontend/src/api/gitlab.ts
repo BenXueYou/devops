@@ -41,6 +41,7 @@ interface GitlabNamespaceApi {
   id: number;
   name: string;
   fullPath: string;
+  parentId?: number | null;
 }
 
 interface ApiEnvelope<T> {
@@ -58,6 +59,7 @@ interface GitlabInstancePayload {
 interface GitlabProjectQuery {
   instanceId: number;
   keyword?: string;
+  namespaceId?: number;
   page?: number;
   pageSize?: number;
 }
@@ -65,6 +67,13 @@ interface GitlabProjectQuery {
 interface GitlabBranchQuery {
   instanceId: number;
   projectId: number;
+  keyword?: string;
+  page?: number;
+  pageSize?: number;
+}
+
+interface GitlabNamespaceQuery {
+  instanceId: number;
   keyword?: string;
   page?: number;
   pageSize?: number;
@@ -139,6 +148,13 @@ export function getProjects(params: GitlabProjectQuery) {
   return http.get<PagedResult<GitlabProjectApi> | ApiEnvelope<PagedResult<GitlabProjectApi>>>("/gitlab/projects", {
     params,
   });
+}
+
+export function getNamespaces(params: GitlabNamespaceQuery) {
+  return http.get<PagedResult<GitlabNamespaceApi> | ApiEnvelope<PagedResult<GitlabNamespaceApi>>>(
+    "/gitlab/namespaces",
+    { params },
+  );
 }
 
 export function getBranches(params: GitlabBranchQuery) {
@@ -267,14 +283,10 @@ export async function getGitlabNamespaces(): Promise<Array<{ id: number; name: s
     return [];
   }
 
-  const { data } = await http.get<
-    PagedResult<GitlabNamespaceApi> | { code: number; message: string; data: PagedResult<GitlabNamespaceApi> }
-  >("/gitlab/namespaces", {
-    params: {
-      instanceId: Number(first.id),
-      page: 1,
-      pageSize: 100,
-    },
+  const { data } = await getNamespaces({
+    instanceId: Number(first.id),
+    page: 1,
+    pageSize: 100,
   });
 
   return unwrapApiData(data).items.map((item) => ({

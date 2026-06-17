@@ -11,6 +11,12 @@ export class ProjectsQueryDto {
   @IsString()
   keyword?: string;
 
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  namespaceId?: number;
+
   @Type(() => Number)
   @IsInt()
   @Min(1)

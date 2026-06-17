@@ -29,17 +29,21 @@ interface GitlabPipelinePayload {
 export class GitlabClient {
   async getProjects(
     config: ClientConfig,
-    input: { keyword?: string; page: number; pageSize: number },
+    input: { keyword?: string; namespaceId?: number; page: number; pageSize: number },
   ): Promise<{ items: unknown[]; total: number }> {
     const query = new URLSearchParams();
     query.set("simple", "true");
     query.set("page", String(input.page));
-    query.set("per_page", String(input.pageSize));
+    query.set("per_page", String(Math.min(input.pageSize, 100)));
     if (input.keyword) {
       query.set("search", input.keyword);
     }
 
-    const response = await fetch(`${config.baseUrl}/api/v4/projects?${query.toString()}`, {
+    const endpoint = input.namespaceId
+      ? `${config.baseUrl}/api/v4/groups/${input.namespaceId}/projects?${query.toString()}`
+      : `${config.baseUrl}/api/v4/projects?${query.toString()}`;
+
+    const response = await fetch(endpoint, {
       headers: this.buildHeaders(config.token),
     });
 
@@ -60,7 +64,7 @@ export class GitlabClient {
   ): Promise<{ items: unknown[]; total: number }> {
     const query = new URLSearchParams();
     query.set("page", String(input.page));
-    query.set("per_page", String(input.pageSize));
+    query.set("per_page", String(Math.min(input.pageSize, 100)));
     if (input.keyword) {
       query.set("search", input.keyword);
     }
@@ -204,7 +208,7 @@ export class GitlabClient {
       query.set("search", input.keyword);
     }
 
-    const response = await fetch(`${config.baseUrl}/api/v4/namespaces?${query.toString()}`, {
+    const response = await fetch(`${config.baseUrl}/api/v4/groups?${query.toString()}`, {
       headers: this.buildHeaders(config.token),
     });
 

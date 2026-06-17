@@ -1,5 +1,5 @@
 <template>
-  <el-card class="page-card" v-loading="loading">
+  <el-card class="page-card" v-loading="loading || namespaceLoading">
     <template #header>
       <div class="card-header">
         <span>GitLab 项目浏览</span>
@@ -15,14 +15,14 @@
           </el-select>
           <el-input
             v-model="keyword"
-            placeholder="搜索项目"
+            placeholder="搜索分组"
             style="width: 260px"
             clearable
-            @clear="loadProjects"
-            @keyup.enter="loadProjects"
+            @clear="loadNamespaces"
+            @keyup.enter="loadNamespaces"
           >
             <template #append>
-              <el-button @click="loadProjects">搜索</el-button>
+              <el-button @click="loadNamespaces">搜索</el-button>
             </template>
           </el-input>
         </div>
@@ -32,74 +32,114 @@
     <div class="stats-row">
       <div class="stats-tags">
         <el-tag type="primary">实例: {{ activeInstanceName || "未选择" }}</el-tag>
-        <el-tag type="info">命名空间: {{ namespaceCount }}</el-tag>
-        <el-tag type="success">当前项目: {{ filteredProjects.length }}</el-tag>
-        <el-tag type="warning">分组行: {{ groupedRows.length }}</el-tag>
+        <el-tag type="info">命名空间: {{ namespaceCount }} / {{ namespaceTotal || "-" }}</el-tag>
+        <el-tag type="success">已加载项目: {{ loadedProjectCount }}</el-tag>
+        <el-tag type="warning">分组行: {{ namespaceRows.length }}</el-tag>
       </div>
       <div class="expand-actions">
-        <el-button size="small" :disabled="!groupedRows.length" @click="expandAllRows">全部展开</el-button>
-        <el-button size="small" :disabled="!groupedRows.length" @click="collapseAllRows">全部收起</el-button>
+        <el-button size="small" :loading="namespaceLoading" :disabled="!activeInstanceId" @click="loadNamespaces">
+          刷新分组
+        </el-button>
       </div>
     </div>
 
     <el-table
-      ref="tableRef"
-      :data="groupedRows"
+      :key="tableVersion"
+      :data="namespaceRows"
+      lazy
       stripe
       row-key="rowKey"
-      :tree-props="{ children: 'children' }"
+      :load="loadProjectChildren"
+      :tree-props="{ children: 'children', hasChildren: 'hasChildren' }"
     >
       <el-table-column label="项目名称" min-width="240">
         <template #default="{ row }">
-          <strong v-if="row.isGroup">{{ row.namespaceLabel }}（{{ row.namespaceProjectCount }}）</strong>
+          <strong v-if="row.isGroup">{{ row.namespaceLabel }}</strong>
+          <el-button v-else-if="row.isLoadMore" text type="primary" :loading="row.loading" @click.stop="loadMoreProjects(row)">
+            加载更多
+          </el-button>
           <span v-else>{{ row.name }}</span>
         </template>
       </el-table-column>
       <el-table-column label="命名空间" min-width="260">
         <template #default="{ row }">
-          <span v-if="row.isGroup">-</span>
+          <span v-if="row.isGroup">{{ row.fullPath }}</span>
+          <span v-else-if="row.isLoadMore">已加载 {{ row.loadedCount }} / {{ row.total }}</span>
           <span v-else>{{ row.pathWithNamespace }}</span>
+        </template>
+      </el-table-column>
+      <el-table-column label="项目数" width="120">
+        <template #default="{ row }">
+          <span v-if="row.isGroup && row.loading">加载中</span>
+          <span v-else-if="row.isGroup">{{ row.projectCount ?? "未加载" }}</span>
+          <span v-else>-</span>
         </template>
       </el-table-column>
       <el-table-column label="默认分支" width="140">
         <template #default="{ row }">
-          <span v-if="row.isGroup">-</span>
+          <span v-if="row.isGroup || row.isLoadMore">-</span>
           <span v-else>{{ row.defaultBranch }}</span>
         </template>
       </el-table-column>
       <el-table-column label="可见性" width="120">
         <template #default="{ row }">
-          <span v-if="row.isGroup">-</span>
+          <span v-if="row.isGroup || row.isLoadMore">-</span>
           <span v-else>{{ row.visibility }}</span>
         </template>
       </el-table-column>
       <el-table-column label="更新时间" width="180">
         <template #default="{ row }">
-          <span v-if="row.isGroup">-</span>
+          <span v-if="row.isGroup || row.isLoadMore">-</span>
           <span v-else>{{ row.updatedAt }}</span>
         </template>
       </el-table-column>
     </el-table>
 
-    <el-empty v-if="!groupedRows.length && !loading" :description="emptyDescription" />
+    <div v-if="hasMoreNamespaces" class="load-more-namespaces">
+      <el-button :loading="namespaceLoading" @click="loadMoreNamespaces">加载更多分组</el-button>
+    </div>
+
+    <el-empty v-if="!namespaceRows.length && !loading && !namespaceLoading" :description="emptyDescription" />
   </el-card>
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref } from "vue";
+import { computed, onMounted, ref } from "vue";
 import { ElMessage } from "element-plus";
-import type { TableInstance } from "element-plus";
 import { useAsyncState } from "@/hooks/useAsyncState";
 import type { GitlabProject } from "@/types/gitlab";
-import { getInstances, getProjects, GITLAB_ACTIVE_INSTANCE_STORAGE_KEY } from "@/api/gitlab";
+import { getInstances, getNamespaces, getProjects, GITLAB_ACTIVE_INSTANCE_STORAGE_KEY } from "@/api/gitlab";
 import { unwrapApiData } from "@/api/http";
 
-type GroupedProjectRow = GitlabProject & {
+type NamespaceRow = {
   rowKey: string;
-  isGroup: boolean;
+  isGroup: true;
+  namespaceId: number;
   namespaceLabel: string;
-  namespaceProjectCount: number;
-  children?: GroupedProjectRow[];
+  fullPath: string;
+  hasChildren: true;
+  projectCount?: number;
+  loadedProjectCount?: number;
+  nextProjectPage?: number;
+  projectsFullyLoaded?: boolean;
+  loading?: boolean;
+  children?: TableChildRow[];
+};
+
+type ProjectRow = GitlabProject & {
+  rowKey: string;
+  isGroup: false;
+  isLoadMore?: false;
+};
+
+type LoadMoreRow = {
+  rowKey: string;
+  isGroup: false;
+  isLoadMore: true;
+  parentNamespaceId: number;
+  loadedCount: number;
+  total: number;
+  loading?: boolean;
 };
 
 interface GitlabInstanceOption {
@@ -107,16 +147,26 @@ interface GitlabInstanceOption {
   name: string;
 }
 
+interface GitlabNamespaceOption {
+  id: number;
+  name: string;
+  fullPath: string;
+}
+
 const keyword = ref("");
 const instances = ref<GitlabInstanceOption[]>([]);
-const projects = ref<GitlabProject[]>([]);
-const tableRef = ref<TableInstance>();
+const namespaceRows = ref<NamespaceRow[]>([]);
+const tableVersion = ref(0);
 const activeInstanceId = ref<number | null>(readActiveInstanceId());
 const { loading, run } = useAsyncState();
+const projectPageSize = 100;
+const namespacePageSize = 100;
+const namespaceLoading = ref(false);
+const namespacePage = ref(1);
+const namespaceTotal = ref(0);
 
-const filteredProjects = computed(() => {
-  return projects.value;
-});
+type TableChildRow = ProjectRow | LoadMoreRow;
+type LoadResolve = (data: TableChildRow[]) => void;
 
 const activeInstanceName = computed(() => instances.value.find((item) => item.id === activeInstanceId.value)?.name || "");
 
@@ -129,48 +179,14 @@ const emptyDescription = computed(() => {
     return "请先选择 GitLab 实例";
   }
 
-  return "暂无项目数据";
+  return "暂无分组数据";
 });
 
-const groupedRows = computed<GroupedProjectRow[]>(() => {
-  const map = new Map<string, GroupedProjectRow>();
-
-  for (const project of filteredProjects.value) {
-    const namespace = getNamespace(project.pathWithNamespace);
-    const groupKey = `namespace:${namespace}`;
-
-    if (!map.has(groupKey)) {
-      map.set(groupKey, {
-        rowKey: groupKey,
-        isGroup: true,
-        namespaceLabel: namespace,
-        namespaceProjectCount: 0,
-        id: groupKey,
-        name: namespace,
-        pathWithNamespace: "",
-        defaultBranch: "",
-        visibility: "private",
-        updatedAt: "",
-        children: [],
-      });
-    }
-
-    const group = map.get(groupKey) as GroupedProjectRow;
-    group.namespaceProjectCount += 1;
-    group.children?.push({
-      ...project,
-      rowKey: `project:${project.id}`,
-      isGroup: false,
-      namespaceLabel: namespace,
-      namespaceProjectCount: 0,
-      children: undefined,
-    });
-  }
-
-  return Array.from(map.values());
-});
-
-const namespaceCount = computed(() => groupedRows.value.length);
+const namespaceCount = computed(() => namespaceRows.value.length);
+const loadedProjectCount = computed(() =>
+  namespaceRows.value.reduce((sum, row) => sum + (row.loadedProjectCount || 0), 0),
+);
+const hasMoreNamespaces = computed(() => namespaceRows.value.length < namespaceTotal.value);
 
 function readActiveInstanceId(): number | null {
   const raw = localStorage.getItem(GITLAB_ACTIVE_INSTANCE_STORAGE_KEY);
@@ -192,14 +208,6 @@ function writeActiveInstanceId(id: number | null) {
   localStorage.setItem(GITLAB_ACTIVE_INSTANCE_STORAGE_KEY, String(id));
 }
 
-function getNamespace(pathWithNamespace: string): string {
-  const parts = pathWithNamespace.split("/").filter(Boolean);
-  if (parts.length <= 1) {
-    return "(无命名空间)";
-  }
-  return parts.slice(0, -1).join("/");
-}
-
 async function loadInstances() {
   const response = await getInstances();
   const rows = unwrapApiData(response.data) as Array<{ id: number; name: string }>;
@@ -214,67 +222,180 @@ async function loadInstances() {
   }
 }
 
-async function loadProjects() {
+async function loadNamespaces() {
   if (!activeInstanceId.value) {
-    projects.value = [];
+    namespaceRows.value = [];
+    namespaceTotal.value = 0;
+    tableVersion.value += 1;
+    return;
+  }
+
+  namespaceLoading.value = true;
+  try {
+    namespacePage.value = 1;
+    const result = await loadNamespacesPage(namespacePage.value);
+    namespaceTotal.value = result.total;
+    namespaceRows.value = buildNamespaceRows(result.items);
+    tableVersion.value += 1;
+  } catch {
+    ElMessage.error("加载分组失败");
+  } finally {
+    namespaceLoading.value = false;
+  }
+}
+
+async function loadMoreNamespaces() {
+  if (!activeInstanceId.value || namespaceLoading.value || !hasMoreNamespaces.value) {
+    return;
+  }
+
+  namespaceLoading.value = true;
+  try {
+    namespacePage.value += 1;
+    const result = await loadNamespacesPage(namespacePage.value);
+    namespaceTotal.value = result.total;
+    namespaceRows.value.push(...buildNamespaceRows(result.items));
+  } catch {
+    namespacePage.value -= 1;
+    ElMessage.error("加载更多分组失败");
+  } finally {
+    namespaceLoading.value = false;
+  }
+}
+
+async function loadNamespacesPage(page: number): Promise<{ items: GitlabNamespaceOption[]; total: number }> {
+  if (!activeInstanceId.value) {
+    return { items: [], total: 0 };
+  }
+
+  const response = await getNamespaces({
+    instanceId: activeInstanceId.value,
+    keyword: keyword.value.trim() || undefined,
+    page,
+    pageSize: namespacePageSize,
+  });
+  return unwrapApiData(response.data);
+}
+
+function buildNamespaceRows(namespaces: GitlabNamespaceOption[]): NamespaceRow[] {
+  return namespaces.map((item) => ({
+    rowKey: `namespace:${item.id}`,
+    isGroup: true,
+    namespaceId: item.id,
+    namespaceLabel: item.fullPath || item.name,
+    fullPath: item.fullPath || item.name,
+    hasChildren: true,
+    nextProjectPage: 1,
+    loadedProjectCount: 0,
+  }));
+}
+
+async function loadProjectChildren(row: NamespaceRow | ProjectRow | LoadMoreRow, _treeNode: unknown, resolve: LoadResolve) {
+  if (!row.isGroup) {
+    resolve([]);
     return;
   }
 
   try {
+    await loadNamespaceProjectsPage(row, true);
+    resolve(row.children ?? []);
+  } catch {
+    resolve([]);
+  }
+}
+
+async function loadNamespaceProjectsPage(row: NamespaceRow, reset = false) {
+  if (!activeInstanceId.value || row.loading || (!reset && row.projectsFullyLoaded)) {
+    return;
+  }
+
+  if (reset) {
+    row.children = [];
+    row.nextProjectPage = 1;
+    row.loadedProjectCount = 0;
+    row.projectCount = undefined;
+    row.projectsFullyLoaded = false;
+  }
+
+  row.loading = true;
+  try {
+    const page = row.nextProjectPage ?? 1;
     const response = await getProjects({
       instanceId: activeInstanceId.value,
-      keyword: keyword.value.trim() || undefined,
-      page: 1,
-      pageSize: 10000,
+      namespaceId: row.namespaceId,
+      page,
+      pageSize: projectPageSize,
     });
-    const result = unwrapApiData(response.data) as {
-      items: Array<{
-        id: number;
-        name: string;
-        pathWithNamespace?: string;
-        defaultBranch: string;
-        visibility: "private" | "internal" | "public";
-        updatedAt?: string;
-        lastActivityAt?: string;
-      }>;
-    };
-    projects.value = result.items.map((item) => ({
+    const result = unwrapApiData(response.data);
+    const rows = result.items.map((item) => ({
       id: String(item.id),
       name: item.name,
       pathWithNamespace: item.pathWithNamespace || item.name,
       defaultBranch: item.defaultBranch,
       visibility: item.visibility,
       updatedAt: item.updatedAt || item.lastActivityAt || "-",
+      rowKey: `project:${item.id}`,
+      isGroup: false as const,
+      isLoadMore: false as const,
     }));
+
+    const children = row.children ?? [];
+    const loadMoreIndex = children.findIndex((item) => item.isLoadMore);
+    if (loadMoreIndex >= 0) {
+      children.splice(loadMoreIndex, 1);
+    }
+
+    children.push(...rows);
+    row.children = children;
+    row.projectCount = result.total;
+    row.loadedProjectCount = children.filter((item) => !item.isLoadMore).length;
+    row.nextProjectPage = page + 1;
+    row.projectsFullyLoaded = result.items.length < projectPageSize || row.loadedProjectCount >= result.total;
+
+    if (!row.projectsFullyLoaded) {
+      children.push(buildLoadMoreRow(row));
+    }
   } catch {
-    ElMessage.error("加载项目失败");
+    ElMessage.error("加载分组项目失败");
+  } finally {
+    row.loading = false;
   }
+}
+
+function buildLoadMoreRow(row: NamespaceRow): LoadMoreRow {
+  return {
+    rowKey: `namespace:${row.namespaceId}:load-more:${row.nextProjectPage ?? 1}`,
+    isGroup: false,
+    isLoadMore: true,
+    parentNamespaceId: row.namespaceId,
+    loadedCount: row.loadedProjectCount ?? 0,
+    total: row.projectCount ?? 0,
+  };
 }
 
 async function handleInstanceChange(value: number) {
   writeActiveInstanceId(value);
-  await loadProjects();
+  await loadNamespaces();
 }
 
-async function setAllRowsExpanded(expanded: boolean) {
-  await nextTick();
-  for (const row of groupedRows.value) {
-    tableRef.value?.toggleRowExpansion(row, expanded);
+async function loadMoreProjects(row: LoadMoreRow) {
+  const namespaceRow = namespaceRows.value.find((item) => item.namespaceId === row.parentNamespaceId);
+  if (!namespaceRow || row.loading || namespaceRow.loading) {
+    return;
   }
-}
 
-function expandAllRows() {
-  void setAllRowsExpanded(true);
-}
-
-function collapseAllRows() {
-  void setAllRowsExpanded(false);
+  row.loading = true;
+  try {
+    await loadNamespaceProjectsPage(namespaceRow);
+  } finally {
+    row.loading = false;
+  }
 }
 
 onMounted(async () => {
   await run(async () => {
     await loadInstances();
-    await loadProjects();
+    await loadNamespaces();
   });
 });
 </script>
@@ -306,5 +427,11 @@ onMounted(async () => {
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
+}
+
+.load-more-namespaces {
+  display: flex;
+  justify-content: center;
+  padding-top: 12px;
 }
 </style>

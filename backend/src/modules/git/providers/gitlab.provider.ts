@@ -34,8 +34,13 @@ class GitlabProviderRuntime implements GitProvider {
     private readonly config: { baseUrl: string; token: string; instanceId: number },
   ) {}
 
-  async getProjects(input: { keyword?: string; page: number; pageSize: number }): Promise<GitProjectsResult> {
-    const key = `gitlab:${this.config.instanceId}:projects:${input.keyword || ""}:${input.page}:${input.pageSize}`;
+  async getProjects(input: {
+    keyword?: string;
+    namespaceId?: number;
+    page: number;
+    pageSize: number;
+  }): Promise<GitProjectsResult> {
+    const key = `gitlab:${this.config.instanceId}:projects:${input.namespaceId || "all"}:${input.keyword || ""}:${input.page}:${input.pageSize}`;
     const cached = this.cache.get<GitProjectsResult>(key);
     if (cached) {
       return cached;
@@ -52,6 +57,7 @@ class GitlabProviderRuntime implements GitProvider {
       pathWithNamespace: item.path_with_namespace,
       defaultBranch: item.default_branch || "",
       webUrl: item.web_url,
+      visibility: item.visibility,
       lastActivityAt: item.last_activity_at,
     }));
 
@@ -149,6 +155,7 @@ class GitlabProviderRuntime implements GitProvider {
       id: item.id,
       name: item.name,
       fullPath: item.full_path || item.path || item.name,
+      parentId: item.parent_id ?? null,
     }));
 
     const result: GitNamespacesResult = {

@@ -12,15 +12,16 @@
       </el-form-item>
       <el-form-item label="分组">
         <el-select
-          v-model="form.namespaces"
+          v-model="form.namespaceIds"
           multiple
           filterable
           collapse-tags
           collapse-tags-tooltip
           placeholder="可选择多个分组"
           style="width: 100%"
+          :loading="namespaceLoading"
         >
-          <el-option v-for="item in namespaceOptions" :key="item" :label="item" :value="item" />
+          <el-option v-for="item in namespaceOptions" :key="item.id" :label="item.fullPath" :value="item.id" />
         </el-select>
       </el-form-item>
       <el-form-item label="项目仓库" required>
@@ -79,17 +80,18 @@
 
 <script setup lang="ts">
 import { computed } from "vue";
-import type { CiBuildFormState, ProjectRow } from "../types";
+import type { CiBuildFormState, NamespaceOption, ProjectRow } from "../types";
 
 const props = defineProps<{
   modelValue: boolean;
   form: CiBuildFormState;
-  namespaceOptions: string[];
+  namespaceOptions: NamespaceOption[];
   selectableProjects: ProjectRow[];
   selectedProjects: ProjectRow[];
   selectedRefs: Record<number, string>;
   branchOptions: Record<number, string[]>;
   branchLoading: Record<number, boolean>;
+  namespaceLoading: boolean;
   projectLoading: boolean;
   submitting: boolean;
   canSubmit: boolean;

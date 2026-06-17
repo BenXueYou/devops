@@ -4,6 +4,7 @@ export interface GitProject {
   pathWithNamespace: string;
   defaultBranch: string;
   webUrl: string;
+  visibility?: "private" | "internal" | "public";
   lastActivityAt?: string;
 }
 
@@ -30,6 +31,7 @@ export interface GitNamespace {
   id: number;
   name: string;
   fullPath: string;
+  parentId?: number | null;
 }
 
 export interface GitProjectsResult {
@@ -73,6 +75,7 @@ export interface GitPipeline {
 export interface GitProvider {
   getProjects(input: {
     keyword?: string;
+    namespaceId?: number;
     page: number;
     pageSize: number;
   }): Promise<GitProjectsResult>;

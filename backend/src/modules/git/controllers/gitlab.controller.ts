@@ -52,6 +52,7 @@ export class GitlabController {
     return ok(
       await provider.getProjects({
         keyword: query.keyword,
+        namespaceId: query.namespaceId,
         page: query.page,
         pageSize: query.pageSize,
       }),

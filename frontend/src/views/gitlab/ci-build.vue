@@ -59,6 +59,7 @@
       :selected-refs="selectedRefs"
       :branch-options="branchOptions"
       :branch-loading="branchLoading"
+      :namespace-loading="namespaceLoading"
       :project-loading="projectLoading"
       :submitting="submitting"
       :can-submit="canSubmit"
@@ -77,6 +78,7 @@ import {
   getBranches,
   getCiBuildTasks,
   getInstances,
+  getNamespaces,
   getProjects,
   rebuildCiBuildTask,
   refreshCiBuildTask,
@@ -87,7 +89,7 @@ import {
 import { unwrapApiData } from "@/api/http";
 import CiBuildCreateDialog from "./ci-build/components/CiBuildCreateDialog.vue";
 import { formatDate, taskStatusTag, taskStatusText } from "./ci-build/status";
-import type { CiBuildFormState, ProjectRow } from "./ci-build/types";
+import type { CiBuildFormState, NamespaceOption, ProjectRow } from "./ci-build/types";
 
 interface GitlabInstanceOption {
   id: number;
@@ -98,8 +100,11 @@ const router = useRouter();
 const instances = ref<GitlabInstanceOption[]>([]);
 const activeInstanceId = ref<number | null>(readActiveInstanceId());
 const projects = ref<ProjectRow[]>([]);
+const namespaceOptions = ref<NamespaceOption[]>([]);
+const projectsByNamespace = new Map<number, ProjectRow[]>();
 const tasks = ref<CiBuildTask[]>([]);
 const dialogVisible = ref(false);
+const namespaceLoading = ref(false);
 const projectLoading = ref(false);
 const taskLoading = ref(false);
 const submitting = ref(false);
@@ -111,20 +116,12 @@ const form = reactive<CiBuildFormState>({
   taskName: "",
   version: "",
   description: "",
-  namespaces: [] as string[],
+  namespaceIds: [] as number[],
   projectIds: [] as number[],
 });
 
-const namespaceOptions = computed(() => {
-  return Array.from(new Set(projects.value.map((item) => item.namespace))).sort((a, b) => a.localeCompare(b));
-});
-
 const selectableProjects = computed(() => {
-  if (!form.namespaces.length) {
-    return projects.value;
-  }
-  const selected = new Set(form.namespaces);
-  return projects.value.filter((item) => selected.has(item.namespace));
+  return projects.value;
 });
 
 const selectedProjects = computed(() => projects.value.filter((item) => form.projectIds.includes(item.id)));
@@ -139,8 +136,9 @@ const canSubmit = computed(() => {
 });
 
 watch(
-  () => form.namespaces.slice(),
-  () => {
+  () => form.namespaceIds.slice(),
+  async () => {
+    await loadSelectedNamespaceProjects();
     const allowed = new Set(selectableProjects.value.map((item) => item.id));
     form.projectIds = form.projectIds.filter((id) => allowed.has(id));
   },
@@ -187,27 +185,85 @@ async function loadInstances() {
   }
 }
 
-async function loadProjects() {
+async function loadNamespaces() {
   if (!activeInstanceId.value) {
+    namespaceOptions.value = [];
+    return;
+  }
+
+  namespaceLoading.value = true;
+  try {
+    const pageSize = 100;
+    let page = 1;
+    const rows: NamespaceOption[] = [];
+
+    while (true) {
+      const response = await getNamespaces({ instanceId: activeInstanceId.value, page, pageSize });
+      const result = unwrapApiData(response.data);
+      rows.push(...result.items);
+
+      if (result.items.length < pageSize || rows.length >= result.total) {
+        break;
+      }
+      page += 1;
+    }
+
+    namespaceOptions.value = rows.sort((a, b) => a.fullPath.localeCompare(b.fullPath));
+  } finally {
+    namespaceLoading.value = false;
+  }
+}
+
+async function loadSelectedNamespaceProjects() {
+  if (!activeInstanceId.value || !form.namespaceIds.length) {
     projects.value = [];
     return;
   }
+
   projectLoading.value = true;
   try {
-    const response = await getProjects({ instanceId: activeInstanceId.value, page: 1, pageSize: 200 });
-    const result = unwrapApiData(response.data);
-    projects.value = result.items.map((item) => {
-      const pathWithNamespace = item.pathWithNamespace || item.name;
-      return {
-        id: Number(item.id),
-        name: item.name,
-        namespace: getNamespace(pathWithNamespace),
-        pathWithNamespace,
-        defaultBranch: item.defaultBranch || "main",
-      };
-    });
+    for (const namespaceId of form.namespaceIds) {
+      if (!projectsByNamespace.has(namespaceId)) {
+        projectsByNamespace.set(namespaceId, await loadNamespaceProjects(namespaceId));
+      }
+    }
+
+    projects.value = form.namespaceIds.flatMap((namespaceId) => projectsByNamespace.get(namespaceId) || []);
   } finally {
     projectLoading.value = false;
+  }
+}
+
+async function loadNamespaceProjects(namespaceId: number): Promise<ProjectRow[]> {
+  if (!activeInstanceId.value) {
+    return [];
+  }
+
+  const pageSize = 100;
+  let page = 1;
+  const rows: ProjectRow[] = [];
+
+  while (true) {
+    const response = await getProjects({ instanceId: activeInstanceId.value, namespaceId, page, pageSize });
+    const result = unwrapApiData(response.data);
+    rows.push(
+      ...result.items.map((item) => {
+        const pathWithNamespace = item.pathWithNamespace || item.name;
+        return {
+          id: Number(item.id),
+          name: item.name,
+          namespaceId,
+          namespace: getNamespace(pathWithNamespace),
+          pathWithNamespace,
+          defaultBranch: item.defaultBranch || "main",
+        };
+      }),
+    );
+
+    if (result.items.length < pageSize || rows.length >= result.total) {
+      return rows;
+    }
+    page += 1;
   }
 }
 
@@ -240,7 +296,9 @@ async function handleInstanceChange(value: number) {
   writeActiveInstanceId(value);
   resetForm();
   clearBranchCache();
-  await loadProjects();
+  namespaceOptions.value = [];
+  projectsByNamespace.clear();
+  projects.value = [];
   await loadTasks();
 }
 
@@ -250,11 +308,11 @@ async function openCreateDialog() {
     return;
   }
   dialogVisible.value = true;
-  if (!projects.value.length) {
+  if (!namespaceOptions.value.length) {
     try {
-      await loadProjects();
+      await loadNamespaces();
     } catch {
-      ElMessage.error("加载项目失败");
+      ElMessage.error("加载分组失败");
     }
   }
 }
@@ -329,8 +387,9 @@ function resetForm() {
   form.taskName = "";
   form.version = "";
   form.description = "";
-  form.namespaces = [];
+  form.namespaceIds = [];
   form.projectIds = [];
+  projects.value = [];
   Object.keys(selectedRefs).forEach((key) => delete selectedRefs[Number(key)]);
 }
 
@@ -340,7 +399,7 @@ function clearBranchCache() {
 
 onMounted(async () => {
   await loadInstances();
-  await Promise.all([loadProjects(), loadTasks()]);
+  await loadTasks();
 });
 </script>
 
