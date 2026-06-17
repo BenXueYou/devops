@@ -225,7 +225,7 @@ async function loadProjects() {
       instanceId: activeInstanceId.value,
       keyword: keyword.value.trim() || undefined,
       page: 1,
-      pageSize: 200,
+      pageSize: 10000,
     });
     const result = unwrapApiData(response.data) as {
       items: Array<{

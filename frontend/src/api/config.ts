@@ -1,11 +1,26 @@
 import http, { unwrapApiData } from "@/api/http";
 import type { ConfigMenuItem } from "@/types/config";
-import type { ConfigProduct, MenuConfigVersion, MenuType } from "@/views/config/types";
+import type { ApiEnvelope, ConfigProduct, MenuConfigVersion, MenuType } from "@/views/config/types";
 
 type MenuContext = {
   productId?: number | null;
   versionId?: number | null;
 };
+
+export interface PublishMenuDefaults {
+  repoUrl: string;
+  branch: string;
+  filePath: string;
+  username?: string;
+}
+
+export interface PublishMenuVersionPayload {
+  repoUrl?: string;
+  branch?: string;
+  filePath?: string;
+  username?: string;
+  password?: string;
+}
 
 function contextPath(context?: MenuContext) {
   if (context?.productId && context?.versionId) {
@@ -59,8 +74,12 @@ export async function copyVersion(versionId: number, payload: { version: string;
   return http.post(`/config/versions/${versionId}/copy`, payload);
 }
 
-export async function publishVersion(versionId: number) {
-  return http.post(`/config/versions/${versionId}/publish`);
+export async function getPublishDefaults() {
+  return http.get<ApiEnvelope<PublishMenuDefaults>>("/config/publish/defaults");
+}
+
+export async function publishVersion(versionId: number, payload: PublishMenuVersionPayload) {
+  return http.post(`/config/versions/${versionId}/publish`, payload);
 }
 
 export async function setDefaultVersion(versionId: number) {

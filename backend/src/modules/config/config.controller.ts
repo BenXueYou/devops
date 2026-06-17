@@ -5,6 +5,7 @@ import { ok } from "../../shared/response";
 import { CreateMenuDto } from "./dto/create-menu.dto";
 import { UpdateMenuDto } from "./dto/update-menu.dto";
 import { DeleteMenuDto } from "./dto/delete-menu.dto";
+import { PublishMenuVersionDto } from "./dto/publish-menu-version.dto";
 
 @Controller("config")
 export class ConfigController {
@@ -56,8 +57,13 @@ export class ConfigController {
   }
 
   @Post("versions/:versionId/publish")
-  async publishVersion(@Param("versionId", ParseIntPipe) versionId: number) {
-    return ok(await this.configService.publishVersion(versionId));
+  async publishVersion(@Param("versionId", ParseIntPipe) versionId: number, @Body() body: PublishMenuVersionDto) {
+    return ok(await this.configService.publishVersion(versionId, body));
+  }
+
+  @Get("publish/defaults")
+  async publishDefaults() {
+    return ok(this.configService.getPublishDefaults());
   }
 
   @Post("versions/:versionId/set-default")

@@ -8,6 +8,8 @@ import { ConfigMenuVersionEntity, MenuConfigVersionStatus } from "./entities/con
 import { ConfigProductEntity } from "./entities/config-product.entity";
 import { UpdateMenuDto } from "./dto/update-menu.dto";
 import { ALLOWED_PARENT_TYPES, MAX_MENU_DEPTH, MENU_TYPES, MenuType, getParentTypeError } from "./menu-rules";
+import { PublishMenuVersionDto } from "./dto/publish-menu-version.dto";
+import { MenuPublishResult, MenuPublishService } from "./menu-publish.service";
 
 const DEFAULT_PRODUCT_CODE = "default-product";
 const DEFAULT_VERSION = "1.0.0";
@@ -47,6 +49,39 @@ interface MenuContext {
   versionId: number;
 }
 
+interface RuntimeAppMenu {
+  appId: string;
+  appName: string;
+  name: string;
+  version: string;
+  uuid?: string;
+  __id?: string;
+  __appId?: string;
+  children: RuntimeMenuNode[];
+}
+
+interface RuntimeMenuNode {
+  name: string;
+  type: "DIR" | "MENU" | "BUTTON";
+  path?: string;
+  permission?: string;
+  icon?: string;
+  sort?: number;
+  visible?: boolean;
+  uuid?: string;
+  __id?: string;
+  __appId?: string;
+  dirId?: number;
+  menuId?: number;
+  buttonId?: number;
+  children?: RuntimeMenuNode[];
+}
+
+export interface PublishMenuVersionResult {
+  version: ConfigMenuVersionEntity;
+  publish: MenuPublishResult;
+}
+
 type ImportMenuNode = Record<string, unknown> & {
   children?: ImportMenuNode[];
   parentType?: MenuType | "root";
@@ -61,6 +96,7 @@ export class ConfigService {
     private readonly productRepository: Repository<ConfigProductEntity>,
     @InjectRepository(ConfigMenuVersionEntity)
     private readonly versionRepository: Repository<ConfigMenuVersionEntity>,
+    private readonly menuPublishService: MenuPublishService,
   ) {}
 
   async products(): Promise<ConfigProductEntity[]> {
@@ -234,12 +270,25 @@ export class ConfigService {
     return next;
   }
 
-  async publishVersion(versionId: number): Promise<ConfigMenuVersionEntity> {
+  getPublishDefaults() {
+    return this.menuPublishService.getDefaults();
+  }
+
+  async publishVersion(versionId: number, input: PublishMenuVersionDto = {}): Promise<PublishMenuVersionResult> {
     const version = await this.ensureVersionById(versionId);
     if (version.status !== "draft") {
       throw new BadRequestException("只有草稿版本允许发布");
     }
-    return this.versionRepository.save({ ...version, status: "published", publishedAt: new Date() });
+    const product = await this.ensureProduct(version.productId);
+    const target = this.menuPublishService.resolveTarget(input);
+    const jsonText = await this.exportRuntimeMenuJsonString({ productId: product.id, versionId: version.id });
+    const publish = await this.menuPublishService.publish(
+      target,
+      jsonText,
+      `chore: publish menu data ${product.code}@${version.version}`,
+    );
+    const publishedVersion = await this.versionRepository.save({ ...version, status: "published", publishedAt: new Date() });
+    return { version: publishedVersion, publish };
   }
 
   async setDefaultVersion(versionId: number): Promise<ConfigMenuVersionEntity> {
@@ -361,6 +410,15 @@ export class ConfigService {
 
   async exportJsonString(context?: Partial<MenuContext>): Promise<string> {
     return JSON.stringify(this.withExportAppIds(await this.tree(context)), null, 2);
+  }
+
+  async exportRuntimeMenuJsonString(context: MenuContext): Promise<string> {
+    const version = await this.ensureVersion(context.productId, context.versionId);
+    const tree = await this.tree(context);
+    const runtimeTree = tree
+      .filter((node) => node.type === "APP")
+      .map((node) => this.toRuntimeAppMenu(node, version.version));
+    return JSON.stringify(runtimeTree, null, 2);
   }
 
   async importJson(
@@ -569,6 +627,58 @@ export class ConfigService {
         children: this.withExportAppIds(node.children ?? []),
       };
     });
+  }
+
+  private toRuntimeAppMenu(node: MenuTreeItem, version: string): RuntimeAppMenu {
+    const appId = node.appId || node.__appId || String(node.id);
+    return this.compactRuntimeObject<RuntimeAppMenu>({
+      appId,
+      appName: node.appName || node.name || node.title,
+      name: node.name || node.title,
+      version,
+      uuid: String(node.uuid || node.__id || node.id),
+      __id: node.__id || String(node.id),
+      __appId: node.__appId || appId,
+      children: (node.children ?? []).map((child) => this.toRuntimeMenuNode(child)),
+    });
+  }
+
+  private toRuntimeMenuNode(node: MenuTreeItem): RuntimeMenuNode {
+    const result = this.compactRuntimeObject<RuntimeMenuNode>({
+      name: node.name || node.title,
+      type: node.type === "APP" ? undefined : node.type,
+      path: node.path,
+      permission: node.permission,
+      icon: node.icon,
+      sort: node.sort,
+      visible: node.enabled && node.effectiveEnabled,
+      uuid: String(node.uuid || node.__id || node.id),
+      __id: node.__id || String(node.id),
+      __appId: node.__appId ?? undefined,
+      dirId: node.dirId ?? undefined,
+      menuId: node.menuId ?? undefined,
+      buttonId: node.buttonId ?? undefined,
+      children: (node.children ?? []).length > 0 ? node.children.map((child) => this.toRuntimeMenuNode(child)) : undefined,
+    });
+
+    if (!result.type) {
+      throw new BadRequestException("运行时菜单不能包含嵌套应用节点");
+    }
+    return result;
+  }
+
+  private compactRuntimeObject<T extends object>(input: Record<string, unknown>): T {
+    return Object.fromEntries(
+      Object.entries(input).filter(([, value]) => {
+        if (value === undefined || value === null || value === "") {
+          return false;
+        }
+        if (Array.isArray(value) && value.length === 0) {
+          return false;
+        }
+        return true;
+      }),
+    ) as T;
   }
 
   private async validateMenuRelation(input: {

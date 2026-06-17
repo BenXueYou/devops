@@ -139,6 +139,36 @@
         <el-button type="primary" :loading="versionSubmitting" @click="handleVersionSubmit">确定</el-button>
       </template>
     </el-dialog>
+
+    <el-dialog v-model="publishDialogVisible" title="发布菜单版本" width="620px">
+      <el-form :model="publishForm" label-width="88px">
+        <el-form-item label="仓库地址" required>
+          <el-input v-model="publishForm.repoUrl" placeholder="请输入 Git 仓库地址" />
+        </el-form-item>
+        <el-form-item label="发布分支" required>
+          <el-input v-model="publishForm.branch" placeholder="请输入目标分支" />
+        </el-form-item>
+        <el-form-item label="文件路径" required>
+          <el-input v-model="publishForm.filePath" placeholder="例如 src/menu-data.json" />
+        </el-form-item>
+        <el-form-item label="Git账号">
+          <el-input v-model="publishForm.username" placeholder="可选，私有仓库需填写" autocomplete="off" />
+        </el-form-item>
+        <el-form-item label="密码/令牌">
+          <el-input
+            v-model="publishForm.password"
+            type="password"
+            placeholder="可选，建议使用访问令牌"
+            autocomplete="new-password"
+            show-password
+          />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="publishDialogVisible = false">取消</el-button>
+        <el-button type="primary" :loading="publishSubmitting" @click="handlePublishSubmit">确认发布</el-button>
+      </template>
+    </el-dialog>
   </section>
 </template>
 
@@ -156,6 +186,7 @@ import {
   deleteVersion,
   exportMenuExcel,
   exportMenuJson,
+  getPublishDefaults,
   getProducts,
   getMenuList,
   getMenuTree,
@@ -189,6 +220,8 @@ const productSubmitting = ref(false);
 const versionDialogVisible = ref(false);
 const versionDialogMode = ref<"create" | "edit" | "copy">("create");
 const versionSubmitting = ref(false);
+const publishDialogVisible = ref(false);
+const publishSubmitting = ref(false);
 
 const productForm = reactive({
   code: "",
@@ -201,6 +234,14 @@ const versionForm = reactive({
   version: "",
   name: "",
   isDefault: false,
+});
+
+const publishForm = reactive({
+  repoUrl: "",
+  branch: "",
+  filePath: "src/menu-data.json",
+  username: "",
+  password: "",
 });
 
 const treeData = ref<MenuTreeItem[]>([]);
@@ -652,17 +693,58 @@ async function handleDeleteVersion() {
   }
 }
 
-async function handlePublishVersion() {
+async function openPublishVersion() {
   if (!currentVersion.value || !selectedProductId.value) {
     return;
   }
   try {
-    await ElMessageBox.confirm("发布后该版本将进入只读状态，确认发布吗？", "发布版本", { type: "warning" });
-    await publishVersion(currentVersion.value.id);
-    await fetchVersions(selectedProductId.value);
-    ElMessage.success("版本发布成功");
+    const response = await getPublishDefaults();
+    const defaults = response.data.data;
+    publishForm.repoUrl = defaults.repoUrl;
+    publishForm.branch = defaults.branch;
+    publishForm.filePath = defaults.filePath || "src/menu-data.json";
+    publishForm.username = defaults.username ?? "";
+    publishForm.password = "";
+    publishDialogVisible.value = true;
+  } catch (error) {
+    handlePromptOrApiError(error, "加载发布配置失败");
+  }
+}
+
+async function handlePublishSubmit() {
+  if (!currentVersion.value || !selectedProductId.value) {
+    return;
+  }
+  const repoUrl = publishForm.repoUrl.trim();
+  const branch = publishForm.branch.trim();
+  const filePath = publishForm.filePath.trim();
+  const username = publishForm.username.trim();
+  const password = publishForm.password.trim();
+  if (!repoUrl || !branch || !filePath) {
+    ElMessage.warning("仓库地址、发布分支和文件路径不能为空");
+    return;
+  }
+  if (filePath.startsWith("/") || filePath.includes("..")) {
+    ElMessage.warning("文件路径必须是安全的相对路径");
+    return;
+  }
+
+  publishSubmitting.value = true;
+  try {
+    await ElMessageBox.confirm("确认将当前菜单版本发布到指定 Git 仓库吗？发布成功后该版本将进入只读状态。", "确认发布", {
+      type: "warning",
+      confirmButtonText: "确认发布",
+      cancelButtonText: "取消",
+    });
+    const response = await publishVersion(currentVersion.value.id, { repoUrl, branch, filePath, username, password });
+    const result = (response.data as ApiEnvelope<{ publish?: { changed?: boolean } }>).data;
+    await fetchVersions(selectedProductId.value, currentVersion.value.id);
+    publishDialogVisible.value = false;
+    ElMessage.success(result.publish?.changed === false ? "版本发布成功，菜单数据无变化" : "版本发布成功，菜单数据已同步到发布仓库");
   } catch (error) {
     handlePromptOrApiError(error, "版本发布失败");
+  } finally {
+    publishSubmitting.value = false;
   }
 }
 
@@ -707,7 +789,7 @@ function handleVersionCommand(command: string) {
   const handlers: Record<string, () => void> = {
     edit: openEditVersion,
     copy: openCopyVersion,
-    publish: () => void handlePublishVersion(),
+    publish: () => void openPublishVersion(),
     default: () => void handleSetDefaultVersion(),
     deprecate: () => void handleDeprecateVersion(),
     delete: () => void handleDeleteVersion(),
