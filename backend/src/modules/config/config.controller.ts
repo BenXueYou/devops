@@ -1,6 +1,7 @@
-import { Body, Controller, Delete, Get, Param, ParseIntPipe, Post, Put, Res } from "@nestjs/common";
+import { Body, Controller, Delete, Get, Param, ParseIntPipe, Post, Put, Query, Res } from "@nestjs/common";
 import { Response } from "express";
 import { ConfigService } from "./config.service";
+import { ConfigArtifactService } from "./config-artifact.service";
 import { ok } from "../../shared/response";
 import { CreateMenuDto } from "./dto/create-menu.dto";
 import { UpdateMenuDto } from "./dto/update-menu.dto";
@@ -9,7 +10,10 @@ import { PublishMenuVersionDto } from "./dto/publish-menu-version.dto";
 
 @Controller("config")
 export class ConfigController {
-  constructor(private readonly configService: ConfigService) {}
+  constructor(
+    private readonly configService: ConfigService,
+    private readonly artifactService: ConfigArtifactService,
+  ) {}
 
   @Get("products")
   async products() {
@@ -62,8 +66,96 @@ export class ConfigController {
   }
 
   @Get("publish/defaults")
-  async publishDefaults() {
+  async publishDefaults(@Query("type") type?: string) {
+    if (type === "nginx") return ok(this.artifactService.getPublishDefaults("NGINX"));
+    if (type === "i18n") return ok(this.artifactService.getPublishDefaults("I18N"));
     return ok(this.configService.getPublishDefaults());
+  }
+
+  @Get("nginx")
+  async nginxList(@Query("productId") productId?: string, @Query("env") env?: string, @Query("version") version?: string) {
+    return ok(await this.artifactService.list("NGINX", { productId: productId ? Number(productId) : undefined, env, version }));
+  }
+
+  @Post("nginx/import")
+  async nginxImport(@Body() body: unknown) {
+    return ok(await this.artifactService.importNginx(body as Parameters<ConfigArtifactService["importNginx"]>[0]));
+  }
+
+  @Get("nginx/:id")
+  async nginxDetail(@Param("id", ParseIntPipe) id: number) {
+    return ok(await this.artifactService.getNginx(id));
+  }
+
+  @Put("nginx/:id")
+  async nginxUpdate(@Param("id", ParseIntPipe) id: number, @Body() body: unknown) {
+    return ok(await this.artifactService.updateNginx(id, body as Parameters<ConfigArtifactService["updateNginx"]>[1]));
+  }
+
+  @Post("nginx/:id/validate")
+  async nginxValidate(@Param("id", ParseIntPipe) id: number) {
+    return ok(await this.artifactService.validateNginx(id));
+  }
+
+  @Get("nginx/:id/export")
+  async nginxExport(@Param("id", ParseIntPipe) id: number, @Res() res: Response) {
+    const file = await this.artifactService.exportNginx(id);
+    res.setHeader("Content-Type", file.contentType);
+    res.setHeader("Content-Disposition", `attachment; filename="${encodeURIComponent(file.fileName)}"`);
+    res.send(file.buffer);
+  }
+
+  @Post("nginx/:id/publish")
+  async nginxPublish(@Param("id", ParseIntPipe) id: number, @Body() body: unknown) {
+    return ok(await this.artifactService.publishNginx(id, body as Parameters<ConfigArtifactService["publishNginx"]>[1]));
+  }
+
+  @Get("nginx/:id/publish-records")
+  async nginxPublishRecords(@Param("id", ParseIntPipe) id: number) {
+    return ok(await this.artifactService.publishRecords(id));
+  }
+
+  @Get("i18n")
+  async i18nList(@Query("productId") productId?: string, @Query("env") env?: string, @Query("version") version?: string) {
+    return ok(await this.artifactService.list("I18N", { productId: productId ? Number(productId) : undefined, env, version }));
+  }
+
+  @Post("i18n/import")
+  async i18nImport(@Body() body: unknown) {
+    return ok(await this.artifactService.importI18n(body as Parameters<ConfigArtifactService["importI18n"]>[0]));
+  }
+
+  @Get("i18n/:id")
+  async i18nDetail(@Param("id", ParseIntPipe) id: number) {
+    return ok(await this.artifactService.getI18n(id));
+  }
+
+  @Put("i18n/:id")
+  async i18nUpdate(@Param("id", ParseIntPipe) id: number, @Body() body: unknown) {
+    return ok(await this.artifactService.updateI18n(id, body as Parameters<ConfigArtifactService["updateI18n"]>[1]));
+  }
+
+  @Post("i18n/:id/preview")
+  async i18nPreview(@Param("id", ParseIntPipe) id: number, @Body() body: unknown) {
+    return ok(await this.artifactService.previewI18n(id, body as Parameters<ConfigArtifactService["previewI18n"]>[1]));
+  }
+
+  @Get("i18n/:id/export")
+  async i18nExport(@Param("id", ParseIntPipe) id: number, @Query("locale") locale: string | undefined, @Query("format") format: "json" | "zip" | "excel" | undefined, @Res() res: Response) {
+    const file = await this.artifactService.exportI18n(id, { locale, format });
+    res.setHeader("Content-Type", file.contentType);
+    res.setHeader("Content-Disposition", `attachment; filename="${encodeURIComponent(file.fileName)}"`);
+    res.send(file.buffer);
+  }
+
+  @Post("i18n/:id/publish")
+  async i18nPublish(@Param("id", ParseIntPipe) id: number, @Body() body: unknown) {
+    return ok(await this.artifactService.publishI18n(id, body as Parameters<ConfigArtifactService["publishI18n"]>[1]));
+  }
+
+  @Get("i18n/:id/publish-records")
+  async i18nPublishRecords(@Param("id", ParseIntPipe) id: number) {
+    return ok(await this.artifactService.publishRecords(id));
   }
 
   @Post("versions/:versionId/set-default")

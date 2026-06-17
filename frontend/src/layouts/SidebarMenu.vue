@@ -55,6 +55,8 @@ import {
   Connection,
   Setting,
   Monitor,
+  Document,
+  ChatLineSquare,
 } from "@element-plus/icons-vue";
 import { computed } from "vue";
 import { useRoute, useRouter } from "vue-router";
@@ -69,6 +71,26 @@ const router = useRouter();
 const activePath = computed(() => route.path);
 
 const menus: SidebarMenuItem[] = [
+  {
+    key: "gitlab",
+    title: "GitLab",
+    icon: Connection,
+    children: [
+      { key: "gitlab-instances", title: "实例管理", route: "/gitlab/instances", icon: Connection },
+      { key: "gitlab-projects", title: "项目浏览", route: "/gitlab/projects", icon: Files },
+      { key: "gitlab-ci", title: "CI/CD 打包", route: "/gitlab/ci", icon: Monitor },
+    ],
+  },
+  {
+    key: "config",
+    title: "配置中心",
+    icon: Setting,
+    children: [
+      { key: "config-menu", title: "菜单配置", route: "/config/menu", icon: Setting },
+      { key: "config-nginx", title: "Nginx 配置", route: "/config/nginx", icon: Document },
+      { key: "config-i18n", title: "多语言配置", route: "/config/i18n", icon: ChatLineSquare },
+    ],
+  },
   {
     key: "dashboard",
     title: "工作台",
@@ -85,22 +107,6 @@ const menus: SidebarMenuItem[] = [
       { key: "workspace-list", title: "项目列表", route: "/workspace/runtime/workspaces", icon: Folder },
       { key: "workspace-tasks", title: "操作记录", route: "/workspace/runtime/tasks", icon: Monitor },
     ],
-  },
-  {
-    key: "gitlab",
-    title: "GitLab",
-    icon: Connection,
-    children: [
-      { key: "gitlab-instances", title: "实例管理", route: "/gitlab/instances", icon: Connection },
-      { key: "gitlab-projects", title: "项目浏览", route: "/gitlab/projects", icon: Files },
-      { key: "gitlab-ci", title: "CI/CD 打包", route: "/gitlab/ci", icon: Monitor },
-    ],
-  },
-  {
-    key: "config",
-    title: "配置中心",
-    icon: Setting,
-    children: [{ key: "config-menu", title: "菜单配置", route: "/config/menu", icon: Setting }],
   },
   {
     key: "system",
